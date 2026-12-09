@@ -24,10 +24,10 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0          # scan the whole history, not only the last commit
-      - uses: gitleaks/gitleaks-action@v3
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_COMMENTS: 'false'
@@ -37,12 +37,30 @@ jobs:
     needs: secrets          # a leaked key stops the run before any test starts
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - run: pip install ruff==0.6.9
       - run: ruff check --output-format=github .
+      - name: Format check (ruff · .github/scripts and cross-model-review)
+        run: ruff format --check .github/scripts projects/cross-model-review
+      - name: Self-tests of the CI scripts
+        run: |
+          pip install pytest "PyYAML>=6.0,<7"
+          python -m pytest -q -p no:cacheprovider .github/scripts
+      - name: Type check (mypy · .github/scripts and concertify/domain)
+        run: |
+          pip install mypy==1.13.0 types-PyYAML==6.0.12.20240917
+          mypy --python-version 3.12 .github/scripts/ci_pinned_actions.py .github/scripts/ci_test_report.py .github/scripts/ci_release_readiness.py .github/scripts/ci_aggregate_check.py .github/scripts/ci_dependabot_coverage.py .github/scripts/ci_coverage_floor.py projects/concertify/domain
+      - name: Release readiness baseline
+        run: python .github/scripts/ci_release_readiness.py --repo-root .
+      - name: Actions are pinned to a commit SHA
+        run: python .github/scripts/ci_pinned_actions.py .github/workflows
+      - name: Aggregate check covers every job
+        run: python .github/scripts/ci_aggregate_check.py .github/workflows/ci.yml --job ci-ok
+      - name: Dependabot watches every manifest
+        run: python .github/scripts/ci_dependabot_coverage.py
 
   python-tests:
     name: Tests · ${{ matrix.name }}
@@ -57,52 +75,99 @@ jobs:
             dir: projects/orbitdesk
             install: pip install -e ".[leiste,dev]"
             test: python -m pytest -q
+            coverage_floor: 88
           - name: typefree
             os: windows-latest
             dir: tools/typefree
             install: pip install -r windows/requirements.txt -r windows/requirements-dev.txt
             test: python -m pytest -q windows/tests
+            coverage_floor: 81
           - name: readfree
             os: windows-latest
             dir: tools/readfree
             install: pip install -r requirements.txt pytest
             test: python -m pytest -q tests
+            coverage_floor: 52
           - name: foundry-demos
             os: ubuntu-latest
             dir: tools/foundry-demos
             install: pip install -r requirements-dev.txt -r shared_core/requirements_azure.txt
             test: python -m pytest -q --disable-socket --allow-unix-socket --allow-hosts=localhost,127.0.0.1,::1 tests
+            coverage_floor: 60
           - name: concertify
             os: ubuntu-latest
             dir: projects/concertify
             install: pip install -r requirements.txt pytest
             test: python -m pytest -q tests
+            coverage_floor: 19
           - name: cross-model-review
             os: ubuntu-latest
             dir: projects/cross-model-review
             install: pip install pytest
             test: python -m pytest -q tests
+            coverage_floor: 91
           - name: rag-knowledge-base
             os: ubuntu-latest
             dir: projects/rag-knowledge-base
             install: pip install pytest -r requirements.txt
             test: python -m pytest -q tests
+            coverage_floor: 15
           - name: personal-ai-agent
             os: ubuntu-latest
             dir: projects/personal-ai-agent/backend
             install: pip install -r requirements.txt -r requirements-dev.txt
             test: python -m pytest -q tests
+            coverage_floor: 20
     defaults:
       run:
         working-directory: ${{ matrix.dir }}
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
       - run: ${{ matrix.install }}
-      - run: ${{ matrix.test }}
+      - run: pip install pytest-cov
+      # JUnit and coverage report per suite, both kept as an artifact for 14 days. The coverage data file goes
+      # to the runner's temp folder so the working tree stays as it was.
+      - name: pytest
+        env:
+          COVERAGE_FILE: ${{ runner.temp }}/.coverage
+        run: >-
+          ${{ matrix.test }} -p no:cacheprovider -o junit_family=xunit1
+          --junitxml=${{ runner.temp }}/reports/junit.xml
+          --cov=. --cov-report=xml:${{ runner.temp }}/reports/coverage.xml
+      # Job summary: every test with its result, skipped ones with their reason, line coverage per module.
+      # It never fails the job; green or red is decided by the pytest step above. The script itself exits 0 on
+      # unreadable reports or an unwritable summary; continue-on-error also covers anything else.
+      - name: Test report
+        if: always()
+        continue-on-error: true
+        shell: bash
+        env:
+          SUITE: ${{ matrix.name }}
+        run: >-
+          python "$GITHUB_WORKSPACE/.github/scripts/ci_test_report.py" --title "$SUITE"
+          --junit "$RUNNER_TEMP/reports/junit.xml" --coverage "$RUNNER_TEMP/reports/coverage.xml"
+      # Coverage floor per suite, computed like the job summary (test code excluded). The floor is today's value
+      # rounded down minus one point and is raised by hand; a suite without coverage_floor fails here on purpose.
+      - name: Coverage floor
+        shell: bash
+        env:
+          SUITE: ${{ matrix.name }}
+          FLOOR: ${{ matrix.coverage_floor }}
+        run: >-
+          python "$GITHUB_WORKSPACE/.github/scripts/ci_coverage_floor.py" --suite "$SUITE" --floor "$FLOOR"
+          --coverage "$RUNNER_TEMP/reports/coverage.xml"
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports-${{ matrix.name }}
+          path: ${{ runner.temp }}/reports/
+          if-no-files-found: warn
+          retention-days: 14
 
   shotreader:
     name: ShotReader · PowerShell self-test
@@ -112,7 +177,7 @@ jobs:
       run:
         working-directory: tools/shotreader
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Self-test (rules, fingerprint, local OCR and speech; no network)
         shell: powershell
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\ShotReader.ps1 -Test
@@ -127,7 +192,7 @@ jobs:
         shell: bash
         working-directory: projects/university-foundations/mail-order-c
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: clang --version
       - run: CC=clang bash check.sh
 
@@ -136,8 +201,8 @@ jobs:
     needs: secrets
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
           package-manager-cache: false
@@ -148,6 +213,9 @@ jobs:
       - name: Lockfile in sync · document-automation (no install scripts)
         working-directory: projects/document-automation
         run: npm ci --ignore-scripts
+      - name: ESLint · document-automation
+        working-directory: projects/document-automation
+        run: npm run lint
       - name: Tests · document-automation (node:test)
         working-directory: projects/document-automation
         run: node --test
@@ -158,8 +226,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
           package-manager-cache: false
@@ -178,3 +246,21 @@ jobs:
           NODE_PATH: ${{ runner.temp }}/sonos-demo-browser/node_modules
           SONOS_QA_DIR: ${{ runner.temp }}/sonos-demo-preview
         run: node projects/sonos-music-drop/demo/browser-check.cjs
+
+  ci-ok:
+    # One check for branch protection instead of every matrix entry by name. Green only when every job above
+    # succeeded; `skipped` counts as red, because a failed secret scan skips all other jobs.
+    # The lint step "Aggregate check covers every job" fails when a job is missing from `needs`.
+    name: ci ok
+    needs: [secrets, lint, python-tests, shotreader, c-university, javascript, sonos-demo]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          not_green=$(echo "$NEEDS" | jq '[.[] | select(.result != "success")] | length')
+          [ "$not_green" -eq 0 ]
