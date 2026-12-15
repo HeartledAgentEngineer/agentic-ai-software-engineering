@@ -5,7 +5,7 @@ This checklist defines how a showcase milestone becomes a SemVer release in this
 ## Promotion and release flow
 
 ```text
-Playground (main)
+Lab (main, public)
   -> sanitized privacy export & verification
   -> feature branch & pull request in this repository
   -> green GitHub Actions CI (14/14 jobs on exact commit)
