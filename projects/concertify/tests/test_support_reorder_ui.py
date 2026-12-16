@@ -32,3 +32,18 @@ def test_both_lists_have_dragover_handler():
     text = _template_text()
     # Mindestens zwei dragover-Verdrahtungen (Mix-Tab-Liste + Abend-Liste)
     assert text.count('ondragover="supportListDragOver(event)"') >= 2
+
+
+def test_abend_support_setlist_types_always_available():
+    text = _template_text()
+    start = text.index("async function _abendLoadSupportSongs(")
+    end = text.index("function abendSupportTourChange(", start)
+    support_loader = text[start:end]
+
+    assert "value: '__concert__'" in support_loader
+    assert "value: '__festival__'" in support_loader
+    assert "value: '__best_of__'" in support_loader
+    assert "item._tourOptions.length > 1" not in support_loader
+    assert 'class="abend-support-tour-select"' in support_loader
+    assert "force: forceRefresh" in support_loader
+    assert 'class="support-refresh-btn"' in support_loader

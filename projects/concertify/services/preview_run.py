@@ -1,5 +1,5 @@
 """
-Concertify — Vorschau / Trockenlauf
+SetlistMixPrepper — Vorschau / Trockenlauf
 =====================================
 Zeigt welche Künstler und Songs ausgewählt würden,
 ohne Spotify oder andere APIs aufzurufen.
@@ -18,10 +18,7 @@ from dotenv import load_dotenv
 if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-BASE_DIR = Path(__file__).resolve().parent.parent
-for _sub in (BASE_DIR, BASE_DIR / "external", BASE_DIR / "services"):
-    if str(_sub) not in sys.path:
-        sys.path.insert(0, str(_sub))
+BASE_DIR = Path(__file__).parent
 
 
 def _norm(title: str) -> str:
@@ -44,7 +41,7 @@ def main() -> None:
     rip        = concert_data.get("rip_artists", {})
     setlist_db = concert_data.get("setlist_data", {})
 
-    # ── Config from env (set by app.py /run) ──────────────────────────────
+    # ── Config from env (set by concertify.py /run) ──────────────────────────────
     playlist_name = os.getenv("PLAYLIST_NAME", "Concert Ready 2026")
     track_limit   = int(os.getenv("TRACK_LIMIT_PER_ARTIST", "10"))
     date_from     = os.getenv("DATE_FILTER_FROM", "").strip()

@@ -7,7 +7,7 @@ Engineering-Konzept: "Domain Object"
     Eine Klasse die ein Konzept aus der echten Welt abbildet.
     Hier: ein Song mit Titel, Spotify-Link und Statistiken.
 
-Brueckenwissen fuer der Betreiber:
+Brueckenwissen fuer Sebastian:
     IEC 61131-3:  Wie ein STRUCT, oder ein FUNCTION_BLOCK ohne externe Aktionen.
                   Die Attribute unten = VAR-Block. Die Methoden = METHODs.
     C#:           Wie eine Klasse mit Auto-Properties. Aehnlich einem `record`.

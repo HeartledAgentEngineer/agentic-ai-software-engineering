@@ -78,6 +78,37 @@ def jahr_aus_daten(artist_map) -> int:
     return date.today().year
 
 
+def rock_im_park_tag_datum(tag: str, jahr: int) -> str:
+    """
+    Gibt das genaue Tagesdatum für Rock im Park im Zieljahr zurück.
+    Rock im Park ist traditionell das erste vollständige Juni-Wochenende (Freitag bis Sonntag).
+    """
+    tag_lower = (tag or "").lower().strip()
+    if jahr == 2027:
+        if "freitag" in tag_lower:  return "2027-06-04"
+        if "samstag" in tag_lower:  return "2027-06-05"
+        if "sonntag" in tag_lower:  return "2027-06-06"
+        return "2027-06-05"
+    elif jahr == 2026:
+        if "freitag" in tag_lower:  return "2026-06-05"
+        if "samstag" in tag_lower:  return "2026-06-06"
+        if "sonntag" in tag_lower:  return "2026-06-07"
+        return "2026-06-05"
+    else:
+        # Dynamisch erstes Juni-Wochenende berechnen (Freitag)
+        from datetime import date as _dt
+        d = _dt(jahr, 6, 1)
+        while d.weekday() != 4:  # 4 = Freitag
+            d = _dt(jahr, 6, d.day + 1)
+        if "freitag" in tag_lower:
+            return d.isoformat()
+        elif "samstag" in tag_lower:
+            return _dt(jahr, 6, d.day + 1).isoformat()
+        elif "sonntag" in tag_lower:
+            return _dt(jahr, 6, d.day + 2).isoformat()
+        return d.isoformat()
+
+
 def _jahr_aus(iso: str) -> int | None:
     """Liest das Jahr aus einem ISO-Datum; None bei leer/unlesbar."""
     iso = (iso or "").strip()

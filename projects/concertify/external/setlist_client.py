@@ -9,7 +9,11 @@ import time
 from datetime import date, datetime, timedelta
 
 import requests
+from pathlib import Path
+
 from matcher import normalise
+from domain.show_elements import is_show_element
+from external.setlistfm_quota import SetlistFmQuota
 
 FESTIVAL_VENUE_KEYWORDS = [
     "festival", "open air", "open-air", "rock im park", "rock am ring",
@@ -24,13 +28,99 @@ _TODAY = date.today().isoformat()
 _NEW_RELEASE_CUTOFF = (date.today() - timedelta(days=365)).isoformat()
 
 
+import threading
+
+_SETLIST_LOCK = threading.Lock()
+_LAST_REQUEST_TIME = 0.0
+_MIN_INTERVAL = 0.55  # Mindestens 550ms zwischen Requests (max ~1.8 req/s, sicher unter dem 2.0 req/s Limit von setlist.fm)
+
+_sleep = time.sleep  # fuer Tests austauschbar
+_MAX_BURST_RETRIES = 2        # begrenzte Wiederholung bei transienten 429ern
+_BURST_RETRY_MAX_WAIT = 8.0   # nie laenger als 8s pro Versuch warten (grosse Sperren gehen an die Aufrufer)
+_BURST_RETRY_LARGE = 15       # Retry-After > 15s gilt als echte Sperre -> kein Kurz-Retry
+
+# Historien-Tiefe je Modus (Seiten à ~20 Gigs, neueste zuerst)
+_BESTOF_PAGES = 8        # Best-of: Karriere-Querschnitt ueber viele Touren
+_FESTIVAL_PAGES = 8      # Festival: genug Seiten fuer mehrere Jahre
+_FESTIVAL_YEARS = 4      # Festival-Songs der letzten N Jahre (statt nur juengste)
+_CONCERT_ACTIVE_DAYS = 210  # aktive Tour: Fenster fuer den Konzert-Modus
+
+
+def is_festival_setlist(sl: dict) -> bool:
+    """Prüft ob ein Setlist-Eintrag ein Festival-Gig ist (Location-Keywords oder <= 12 Songs)."""
+    venue_name = (sl.get("venue", {}).get("name", "") or "").lower()
+    if any(kw in venue_name for kw in FESTIVAL_VENUE_KEYWORDS):
+        return True
+    all_songs = [
+        song
+        for s in sl.get("sets", {}).get("set", [])
+        for song in s.get("song", [])
+    ]
+    return len(all_songs) <= 12
+
+
+def _parse_event_date(sl: dict):
+    """Liest eventDate ('DD-MM-YYYY') als date; None bei Fehlformat."""
+    try:
+        return datetime.strptime(sl.get("eventDate", ""), "%d-%m-%Y").date()
+    except Exception:
+        return None
+
+
 class SetlistClient:
-    def __init__(self, api_key: str):
+    def __init__(self, api_key: str, quota=None):
         self.session = requests.Session()
         self.session.headers.update({
             "x-api-key": api_key,
             "Accept": "application/json",
         })
+        # Tageszaehler gegen die 1440/Tag-Sperre von setlist.fm. Per DI
+        # austauschbar (Tests); Default schreibt setlistfm_quota.json ins
+        # Arbeitsverzeichnis (Projektroot).
+        self._quota = quota if quota is not None else SetlistFmQuota(
+            Path("setlistfm_quota.json")
+        )
+
+    def _get(self, url: str, **kwargs):
+        """Zentraler setlist.fm-GET mit vorgeschaltetem Kontingent- und Burst-Rate-Limit-Check.
+
+        Ist das Tageslimit erreicht, geht KEIN Request raus — stattdessen ein
+        RuntimeError("rate_limited:quota"), den die Aufrufer wie einen 429
+        behandeln. So vermeiden wir die 24h-Eskalations-Sperre. Jeder
+        tatsaechlich abgesetzte Call wird mitgezaehlt. Synchronisiert mit
+        _SETLIST_LOCK für max ~1.8 req/s (verhindert 429 Burst-Limits).
+
+        Transiente 429er (CloudFront-Burst, meist ohne/kleinem Retry-After)
+        werden bis zu _MAX_BURST_RETRIES-mal mit kurzer Wartezeit wiederholt.
+        Echte Sperren (Retry-After > _BURST_RETRY_LARGE) werden direkt an die
+        Aufrufer durchgereicht — die kennen den Rate-Limit-Fallback.
+        """
+        if not self._quota.can_make_request():
+            raise RuntimeError("rate_limited:quota")
+        global _LAST_REQUEST_TIME
+        attempt = 0
+        while True:
+            with _SETLIST_LOCK:
+                now = time.time()
+                elapsed = now - _LAST_REQUEST_TIME
+                if elapsed < _MIN_INTERVAL:
+                    _sleep(_MIN_INTERVAL - elapsed)
+                resp = self.session.get(url, **kwargs)
+                _LAST_REQUEST_TIME = time.time()
+            self._quota.record_request()
+
+            if resp.status_code != 429 or attempt >= _MAX_BURST_RETRIES:
+                return resp
+
+            retry_header = resp.headers.get("Retry-After", "")
+            try:
+                wait = float(retry_header) if retry_header else 2.0 * (attempt + 1)
+            except (TypeError, ValueError):
+                wait = 2.0 * (attempt + 1)
+            if wait > _BURST_RETRY_LARGE:
+                return resp  # echte Sperre -> Aufrufer entscheidet (Fallback/Health)
+            _sleep(min(wait, _BURST_RETRY_MAX_WAIT))
+            attempt += 1
 
     def get_setlist_tracks(
         self,
@@ -98,10 +188,11 @@ class SetlistClient:
         mbid = None
         for candidate in candidates:
             try:
+                candidate_setlists: list = []
                 rate_limited_val = ""
                 # Fetch up to 3 pages to get enough history
                 for page in range(1, 4):
-                    resp = self.session.get(
+                    resp = self._get(
                         f"{_BASE}/artist/{candidate}/setlists",
                         params={"p": page},
                         timeout=10,
@@ -111,22 +202,27 @@ class SetlistClient:
                         retry_val = resp.headers.get("Retry-After", "")
                         rate_limited_val = retry_val if retry_val else "unknown"
                         break
+                    if resp.status_code == 404:
+                        # Letzte Seite überschritten — bisher geladene Seiten behalten
+                        break
                     resp.raise_for_status()
                     data = resp.json()
                     page_setlists = data.get("setlist", [])
                     if not page_setlists:
                         break
-                    all_setlists.extend(page_setlists)
-                    if len(all_setlists) >= num_setlists:
+                    candidate_setlists.extend(page_setlists)
+                    total_available = int(data.get("total", 0) or 0)
+                    if (total_available > 0 and len(candidate_setlists) >= total_available) or len(candidate_setlists) >= num_setlists:
                         break
                     if page < 3:
                         import time
                         time.sleep(1.5)
-                
-                if rate_limited_val and not all_setlists:
+
+                if rate_limited_val and not candidate_setlists:
                     return {"active_tour": None, "past_tours": [], "total_shows": 0, "error": "rate_limited"}
 
-                if all_setlists:
+                if candidate_setlists:
+                    all_setlists = candidate_setlists
                     mbid = candidate
                     break
             except Exception:
@@ -136,8 +232,11 @@ class SetlistClient:
             return {"active_tour": None, "past_tours": [], "total_shows": len(all_setlists)}
 
         # Group setlists by tour name
+        norm_artist = normalise(artist_name)
         tour_data: dict[str, dict] = {}
         for sl in all_setlists:
+            if normalise(sl.get("artist", {}).get("name", "")) != norm_artist:
+                continue
             tour_obj = sl.get("tour") or {}
             tour_name = (tour_obj.get("name") or "").strip()
             if not tour_name:
@@ -212,8 +311,17 @@ class SetlistClient:
         if not candidates:
             return self._empty_ordered(mode)
 
-        # Best-of braucht viele Seiten für echte Karriere-Übersicht; Tour-Filter 4 Seiten, Standard 3
-        max_pages = 5 if tour_name == "__best_of__" else (4 if tour_name else 3)
+        # Historien-Tiefe je Modus: Best-of + Festival brauchen viele Seiten
+        # fuer einen Querschnitt ueber mehrere Jahre/Touren.
+        if tour_name == "__best_of__":
+            max_pages = _BESTOF_PAGES
+        elif mode == "festival":
+            max_pages = _FESTIVAL_PAGES
+        elif tour_name:
+            max_pages = 4
+        else:
+            max_pages = 3
+        festival_cutoff = date.today() - timedelta(days=_FESTIVAL_YEARS * 365)
 
         mbid = None
         raw_setlists: list = []
@@ -222,7 +330,7 @@ class SetlistClient:
                 candidate_setlists: list = []
                 rate_limited_val = ""
                 for page in range(1, max_pages + 1):
-                    resp = self.session.get(
+                    resp = self._get(
                         f"{_BASE}/artist/{candidate}/setlists",
                         params={"p": page},
                         timeout=10,
@@ -236,13 +344,30 @@ class SetlistClient:
                         retry_val = resp.headers.get("Retry-After", "")
                         rate_limited_val = retry_val if retry_val else "unknown"
                         break
+                    if resp.status_code == 404:
+                        # Setlist.fm liefert 404 ab der ersten nicht vorhandenen Folgeseite:
+                        # bereits geladene Seiten unbedingt behalten statt abbrechen!
+                        break
                     resp.raise_for_status()
-                    page_data = resp.json().get("setlist", [])
+                    body = resp.json()
+                    page_data = body.get("setlist", [])
                     candidate_setlists.extend(page_data)
                     if not page_data:
                         break
+                    total_available = int(body.get("total", 0) or 0)
+                    if total_available > 0 and len(candidate_setlists) >= total_available:
+                        break
+                    # Frühzeitiger Stopp je nach Modus
+                    if mode == "festival":
+                        # Weit genug zurück, sobald die Gigs aelter als das
+                        # Festival-Fenster (letzte _FESTIVAL_YEARS Jahre) werden.
+                        oldest = _parse_event_date(candidate_setlists[-1])
+                        if oldest and oldest < festival_cutoff:
+                            break
+                    elif not tour_name and len(candidate_setlists) >= 15:
+                        break
                     if page < max_pages:
-                        time.sleep(1.5)  # konservativ (war 0.4) — vermeidet Burst-Limit
+                        time.sleep(0.4)
                 if rate_limited_val:
                     raise RuntimeError(f"rate_limited:{rate_limited_val}")
                 if candidate_setlists:
@@ -286,22 +411,7 @@ class SetlistClient:
         ENCORE_OFFSET = 1000.0
         cutoff = date.today() - timedelta(days=210)
 
-        def _parse_event_date(sl: dict) -> date | None:
-            try:
-                return datetime.strptime(sl.get("eventDate", ""), "%d-%m-%Y").date()
-            except Exception:
-                return None
-
-        def _is_festival_setlist(sl: dict) -> bool:
-            venue_name = (sl.get("venue", {}).get("name", "") or "").lower()
-            if any(kw in venue_name for kw in FESTIVAL_VENUE_KEYWORDS):
-                return True
-            all_songs = [
-                song
-                for s in sl.get("sets", {}).get("set", [])
-                for song in s.get("song", [])
-            ]
-            return len(all_songs) <= 12
+        _is_festival_setlist = is_festival_setlist
 
         filtered: list = []
 
@@ -309,18 +419,57 @@ class SetlistClient:
         if tour_name and tour_name not in ("__best_of__", "__festival__", "__concert__"):
             target_tours = [t.strip() for t in tour_name.split("|") if t.strip()]
 
+        norm_artist = normalise(artist_name)
+        tour_not_started = False
+        effective_mode_used = mode
+        effective_freq_threshold = freq_threshold
+
+        def _has_real_songs(sl: dict) -> bool:
+            for song_set in sl.get("sets", {}).get("set", []):
+                for song in song_set.get("song", []):
+                    name = song.get("name", "").strip()
+                    if name and not song.get("cover") and not is_show_element(name, song.get("info", "")):
+                        return True
+            return False
+
         if target_tours:
             for sl in raw_setlists:
+                if normalise(sl.get("artist", {}).get("name", "")) != norm_artist:
+                    continue
                 sl_tour = (sl.get("tour") or {}).get("name", "")
-                if sl_tour in target_tours:
+                if sl_tour in target_tours and _has_real_songs(sl):
                     filtered.append(sl)
                 if len(filtered) >= num_concerts:
                     break
+            if not filtered:
+                # Gewählte Tour hat noch keine gespielten Songs (Tour noch nicht gestartet):
+                # Tour-Name bleibt erhalten; Vorhersage bevorzugt die Sets der letzten 210 Tage,
+                # und fällt nur bei 0 aktuellen Shows auf Best-of über die gesamte Historie zurück.
+                tour_not_started = True
+                recent_210 = [
+                    sl for sl in raw_setlists
+                    if normalise(sl.get("artist", {}).get("name", "")) == norm_artist
+                    and _has_real_songs(sl)
+                    and (not _parse_event_date(sl) or _parse_event_date(sl) >= cutoff)
+                ][:num_concerts]
+                if recent_210:
+                    effective_mode_used = "recent_210_prediction"
+                    filtered = recent_210
+                else:
+                    effective_mode_used = "best_of_fallback"
+                    effective_freq_threshold = max(freq_threshold, 0.25)
+                    filtered = [
+                        sl for sl in raw_setlists
+                        if normalise(sl.get("artist", {}).get("name", "")) == norm_artist
+                        and _has_real_songs(sl)
+                    ][:num_concerts]
         else:
             for sl in raw_setlists:
+                if normalise(sl.get("artist", {}).get("name", "")) != norm_artist:
+                    continue
                 ev_date = _parse_event_date(sl)
                 if mode == "festival":
-                    if _is_festival_setlist(sl):
+                    if _is_festival_setlist(sl) and (not ev_date or ev_date >= festival_cutoff):
                         filtered.append(sl)
                 else:  # concert or support_full or best_of
                     if tour_active and ev_date and not tour_name:
@@ -341,17 +490,25 @@ class SetlistClient:
         song_appearances: dict[str, int] = {}
         positions_hist: dict[str, dict[str, int]] = {}
         concerts_analyzed = 0
+        show_elements: set[str] = set()
+        tour_counts: dict[str, int] = {}
 
         for sl in filtered:
             sets = sl.get("sets", {}).get("set", [])
             if not sets:
                 continue
+            t_name = ((sl.get("tour") or {}).get("name") or "").strip()
+            if t_name:
+                tour_counts[t_name] = tour_counts.get(t_name, 0) + 1
             had = False
             for song_set in sets:
                 is_enc = bool(song_set.get("encore", 0))
                 for idx, song in enumerate(song_set.get("song", [])):
                     name = song.get("name", "").strip()
                     if not name or song.get("cover"):
+                        continue
+                    if is_show_element(name, song.get("info", "")):
+                        show_elements.add(name)
                         continue
                     if is_enc:
                         song_enc_pos.setdefault(name, []).append(float(idx))
@@ -398,27 +555,32 @@ class SetlistClient:
             key=lambda x: x[1],
         )
 
-        # Apply freq_threshold (used for Best-of: only songs played ≥25% of shows)
-        if freq_threshold > 0.0:
-            ordered = [(s, p, e, f) for s, p, e, f in ordered if f >= freq_threshold]
+        # Apply freq_threshold (used for Best-of & unstarted-tour fallback: only songs played ≥25% of shows)
+        if effective_freq_threshold > 0.0:
+            ordered = [(s, p, e, f) for s, p, e, f in ordered if f >= effective_freq_threshold]
 
+        detected_tour = tour_name if (tour_not_started and target_tours) else (max(tour_counts, key=tour_counts.get) if tour_counts else "")
         return {
             "ordered":           ordered,
             "positions":         {s: round(avg_pos[s], 1) for s in avg_pos},
             "is_encore":         is_encore_map,
             "tour_active":       tour_active,
-            "mode_used":         mode,
+            "tour_name":         detected_tour,
+            "tour_not_started":  tour_not_started,
+            "mode_used":         effective_mode_used,
             "concerts_analyzed": concerts_analyzed,
             "play_counts":       song_appearances,
             "positions_hist":    positions_hist,
+            "show_elements":    sorted(show_elements),
         }
 
     @staticmethod
     def _empty_ordered(mode: str = "concert", tour_active: bool = False) -> dict:
         return {
             "ordered": [], "positions": {}, "is_encore": {},
-            "tour_active": tour_active, "mode_used": mode, "concerts_analyzed": 0,
-            "play_counts": {}, "positions_hist": {},
+            "tour_active": tour_active, "tour_name": "", "tour_not_started": False,
+            "mode_used": mode, "concerts_analyzed": 0,
+            "play_counts": {}, "positions_hist": {}, "show_elements": [],
         }
 
     # ------------------------------------------------------------------ #
@@ -428,7 +590,7 @@ class SetlistClient:
     def _find_mbid_candidates(self, artist_name: str) -> list[str]:
         """Search setlist.fm, return list of candidate MBIDs (best matches first)."""
         try:
-            resp = self.session.get(
+            resp = self._get(
                 f"{_BASE}/search/artists",
                 params={"artistName": artist_name, "p": 1},
                 timeout=10,
@@ -473,13 +635,15 @@ class SetlistClient:
         song_counts: dict[str, int] = {}
         concerts_with_songs = 0
         try:
-            resp = self.session.get(
+            resp = self._get(
                 f"{_BASE}/artist/{mbid}/setlists",
                 params={"p": 1},
                 timeout=10,
             )
             resp.raise_for_status()
             setlists = resp.json().get("setlist", [])
+        except RuntimeError:
+            raise  # Kontingent-Stop (rate_limited:quota) nicht verschlucken
         except Exception:
             return {}, 0
 
@@ -488,7 +652,7 @@ class SetlistClient:
             for song_set in setlist.get("sets", {}).get("set", []):
                 for song in song_set.get("song", []):
                     name = song.get("name", "").strip()
-                    if name and not song.get("cover"):  # skip covers
+                    if name and not song.get("cover") and not is_show_element(name, song.get("info", "")):
                         song_counts[name] = song_counts.get(name, 0) + 1
                         setlist_had_song = True
             if setlist_had_song:
@@ -506,13 +670,15 @@ class SetlistClient:
         but absent from the previous 8 → probably new/unreleased live.
         """
         try:
-            resp = self.session.get(
+            resp = self._get(
                 f"{_BASE}/artist/{mbid}/setlists",
                 params={"p": 1},
                 timeout=10,
             )
             resp.raise_for_status()
             setlists = resp.json().get("setlist", [])
+        except RuntimeError:
+            raise  # Kontingent-Stop (rate_limited:quota) nicht verschlucken
         except Exception:
             return []
 
@@ -525,7 +691,7 @@ class SetlistClient:
             for s in setlist.get("sets", {}).get("set", []):
                 for song in s.get("song", []):
                     name = song.get("name", "").strip()
-                    if name and not song.get("cover"):
+                    if name and not song.get("cover") and not is_show_element(name, song.get("info", "")):
                         recent_songs.add(name)
 
         # Songs in older concerts (3-10)

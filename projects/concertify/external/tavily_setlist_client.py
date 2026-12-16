@@ -16,6 +16,8 @@ from collections import Counter
 
 import requests
 
+from song_title_filter import looks_like_song_title
+
 
 _TAVILY_URL = "https://api.tavily.com/search"
 
@@ -135,7 +137,10 @@ def _extract_songs_from_text(text: str, artist_name: str) -> list[str]:
 
         # Mindestlänge und kein reiner Zahlen-String
         if cleaned and len(cleaned) > 1 and not cleaned.isdigit():
-            songs.append(cleaned)
+            # Webseiten-Fragmente aussortieren ("Set Times:", "Doors: 6:30 PM",
+            # "Dec 1 2026", "Play Video", "Artist: [...]", ...)
+            if looks_like_song_title(cleaned):
+                songs.append(cleaned)
 
     return songs
 

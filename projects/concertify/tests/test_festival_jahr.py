@@ -8,7 +8,7 @@ hartkodiert 2026 war (Festival-Datum fiel aus dem Zeitraum-Filter).
 
 from datetime import date
 
-from festival_jahr import ziel_jahr, festival_datum, jahr_aus_daten
+from festival_jahr import ziel_jahr, festival_datum, jahr_aus_daten, rock_im_park_tag_datum
 
 
 def test_zeitraum_innerhalb_eines_jahres():
@@ -67,3 +67,17 @@ def test_festival_datum_fehlformat_faellt_auf_standard_zurueck():
     assert festival_datum("2026-6-05", 2027) == "2027-06-05"
     assert festival_datum("kaputt", 2027) == "2027-06-05"
     assert festival_datum(None, 2027) == "2027-06-05"
+
+
+def test_rock_im_park_tag_datum_tage():
+    # 2026: 5. - 7. Juni
+    assert rock_im_park_tag_datum("Freitag", 2026) == "2026-06-05"
+    assert rock_im_park_tag_datum("Samstag", 2026) == "2026-06-06"
+    assert rock_im_park_tag_datum("Sonntag", 2026) == "2026-06-07"
+    # 2027: 4. - 6. Juni
+    assert rock_im_park_tag_datum("Freitag", 2027) == "2027-06-04"
+    assert rock_im_park_tag_datum("Samstag", 2027) == "2027-06-05"
+    assert rock_im_park_tag_datum("Sonntag", 2027) == "2027-06-06"
+    # Fallback bei unbekanntem Tag
+    assert rock_im_park_tag_datum("", 2027) == "2027-06-05"
+

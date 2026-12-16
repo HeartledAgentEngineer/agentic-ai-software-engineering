@@ -4,7 +4,7 @@ services/playlist_import_service.py
 Service fuer das Wiederherstellen einer Konzertabend-Setlist aus einer
 gespeicherten Playlist.
 
-Use-Case (des Betreibers Wunsch):
+Use-Case (Sebastians Wunsch):
     "Wenn ich aus der Playlist-Ansicht eine gespeicherte Playlist
      importiere, sollen die Konzert-Daten und Setlisten wieder
      in der App geladen werden."

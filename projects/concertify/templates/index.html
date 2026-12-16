@@ -6,12 +6,16 @@
   <title>Concertify</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎸</text></svg>">
   <style>
+    :root, html {
+      color-scheme: dark;
+    }
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
     body {
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       background: #0d0d0d;
       color: #e0e0e0;
+      color-scheme: dark;
       min-height: 100vh;
       padding: 0 0 24px 0;
     }
@@ -52,12 +56,14 @@
       border: 1px solid #333;
       border-radius: 8px;
       color: #e0e0e0;
+      color-scheme: dark;
       padding: 10px 12px;
       font-size: 15px;
       margin-bottom: 8px;
       outline: none;
       transition: border-color 0.2s;
     }
+
     input:focus, textarea:focus { border-color: #1db954; }
 
     label.field-label {
@@ -103,7 +109,7 @@
 
     /* ── Artist list ── */
     .artist-list {
-      max-height: 320px;
+      max-height: max(320px, calc(100vh - 340px));  /* Basis; JS (_fitArtistList) feinjustiert exakt */
       overflow-y: auto;
       scrollbar-width: thin;
       scrollbar-color: #2a4a33 #111;
@@ -232,6 +238,20 @@
     .pl-cover-grid { display:flex;gap:6px;flex-wrap:wrap;margin:6px 0; }
     .pl-cover-img { width:72px;height:72px;object-fit:cover;border-radius:6px;cursor:pointer;border:2px solid transparent;transition:border-color 0.15s; }
     .pl-cover-img:hover { border-color:#1db954; }
+    .pl-cover-paste-zone {
+      margin-top:8px; padding:10px 12px; border:1px dashed #3a3a3a; border-radius:8px;
+      background:#121212; color:#999; font-size:11px; text-align:center; cursor:pointer;
+      transition:border-color 0.15s, background 0.15s, color 0.15s; outline:none;
+    }
+    .pl-cover-paste-zone:hover, .pl-cover-paste-zone:focus, .pl-cover-paste-zone.dragover {
+      border-color:#1db954; background:#0d1f15; color:#d8f5e3;
+    }
+    .pl-cover-quick-links { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; }
+    .pl-cover-quick-link {
+      font-size:11px; padding:3px 9px; border-radius:6px; border:1px solid #333;
+      background:#161616; color:#bbb; cursor:pointer; text-decoration:none;
+    }
+    .pl-cover-quick-link:hover { border-color:#1db954; color:#1db954; }
     .pl-filter-bar { display:flex;gap:8px;padding:4px 0 12px;flex-wrap:wrap; }
     .pl-filter-chip { font-size:12px;padding:4px 12px;border-radius:20px;cursor:pointer;border:1px solid #333;background:#1a1a1a;color:#888;transition:all 0.15s; }
     .pl-filter-chip.active { background:#1db954;border-color:#1db954;color:#000;font-weight:600; }
@@ -700,6 +720,8 @@
   #r-mix:checked        ~ #tab-mix        { display: block; }
   #r-abend:checked      ~ #tab-abend      { display: block; }
   #r-playlists:checked  ~ #tab-playlists  { display: block; }
+  body:has(#r-abend:checked) #action-bar,
+  body:has(#r-playlists:checked) #action-bar { display: none !important; }
 
   /* ── Timetable ── */
   .tt-day-tabs { display:flex; gap:8px; margin-bottom:16px; }
@@ -814,14 +836,51 @@
   .snapshot-row button:hover { background: rgba(124, 92, 255, .18); border-color: rgba(124, 92, 255, .5); color: #fff; }
 
   /* Vergleichsansicht beim Neuladen */
-  .setlist-diff-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; z-index: 9999; }
-  .setlist-diff-box { background: #1c1c24; border-radius: 14px; padding: 20px 24px; max-width: 560px; width: 90%; color: #eee; }
-  .setlist-diff-box .diff-cols { display: flex; gap: 24px; margin: 12px 0; }
-  .setlist-diff-box .diff-cols > div { flex: 1; }
-  .setlist-diff-box ul { margin: 6px 0; padding-left: 18px; font-size: 13px; }
-  .setlist-diff-box .diff-actions { display: flex; gap: 12px; justify-content: flex-end; margin-top: 16px; }
-  .diff-apply { background: #1db954; color: #fff; border: none; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
-  .diff-keep { background: transparent; color: #ccc; border: 1px solid #555; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+  .setlist-diff-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,.75);
+    backdrop-filter: blur(4px);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 9999; padding: 16px; box-sizing: border-box;
+  }
+  .setlist-diff-box {
+    background: #1c1c24; border: 1px solid #333; border-radius: 14px;
+    padding: 20px 24px; max-width: 600px; width: 100%;
+    max-height: 85vh; display: flex; flex-direction: column;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.8); color: #eee; box-sizing: border-box;
+  }
+  .setlist-diff-header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 12px; flex-shrink: 0;
+  }
+  .setlist-diff-header h3 { margin: 0; font-size: 16px; color: #fff; }
+  .diff-close {
+    background: none; border: none; color: #888; font-size: 22px;
+    cursor: pointer; padding: 0 6px; line-height: 1; transition: color 0.15s;
+  }
+  .diff-close:hover { color: #fff; }
+  .setlist-diff-box .diff-cols {
+    display: flex; gap: 16px; margin: 8px 0; flex: 1; min-height: 0;
+    overflow-y: auto; padding-right: 4px;
+  }
+  .setlist-diff-box .diff-cols > div {
+    flex: 1; background: #14141a; border: 1px solid #2a2a35;
+    border-radius: 8px; padding: 10px 12px; overflow-y: auto; max-height: 50vh;
+  }
+  .setlist-diff-box ul { margin: 6px 0; padding-left: 18px; font-size: 13px; line-height: 1.4; }
+  .setlist-diff-box .diff-actions {
+    display: flex; gap: 12px; justify-content: flex-end; margin-top: 16px;
+    padding-top: 12px; border-top: 1px solid #2a2a35; flex-shrink: 0;
+  }
+  .diff-apply {
+    background: #1db954; color: #000; font-weight: 700; border: none;
+    border-radius: 8px; padding: 9px 16px; cursor: pointer; transition: background 0.15s;
+  }
+  .diff-apply:hover { background: #1ed760; }
+  .diff-keep {
+    background: transparent; color: #ccc; border: 1px solid #555;
+    border-radius: 8px; padding: 9px 16px; cursor: pointer; transition: all 0.15s;
+  }
+  .diff-keep:hover { background: rgba(255,255,255,0.06); color: #fff; border-color: #777; }
   </style>
 </head>
 <body>
@@ -1018,6 +1077,16 @@
         </div>
         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
         <span id="songs-counter" style="font-size:11px;color:#555;white-space:nowrap;"></span>
+        <button type="button" id="hp-btn" onclick="hpToggle()"
+                style="background:none;border:1px solid #8b7bff66;color:#b9a8ff;font-size:12px;font-weight:700;padding:4px 12px;border-radius:20px;cursor:pointer;white-space:nowrap;"
+                title="Hörproben-Kette: spielt alle ausgewählten Songs automatisch nacheinander ab">
+          🎧 Hörproben ▶
+        </button>
+        <button type="button" id="hp-shuffle" onclick="hpToggleShuffle(this)"
+                style="background:none;border:1px solid #333;color:#777;font-size:12px;font-weight:700;padding:4px 10px;border-radius:20px;cursor:pointer;white-space:nowrap;"
+                title="Zufallsreihenfolge für die Hörproben (merkt sich die Einstellung)">
+          🔀 Zufall: Aus
+        </button>
         <button type="button" id="step3-btn" onclick="handleSongsBtn(this)"
                 style="background:none;border:1px solid #1db954;color:#1db954;font-size:12px;font-weight:700;padding:4px 12px;border-radius:20px;cursor:pointer;white-space:nowrap;">
           🎵 Songs laden
@@ -1118,8 +1187,8 @@
       <div class="artist-list">
         {% for a in artists %}
         {% set sl = setlist_data.get(a.name, {}) %}
-        {% set songs = sl.get('setlist_titles', []) %}
-        {% set new_s = sl.get('new_titles', []) %}
+        {% set songs = sl.get('setlist_titles', []) | real_songs %}
+        {% set new_s = sl.get('new_titles', []) | real_songs %}
         {% set stored_scores = sl.get('scores', {}) %}
         {% set stored_badges = sl.get('badges', {}) %}
         {% set _set_type = sl.get('set_type', '') %}
@@ -1190,6 +1259,12 @@
               <button type="button" class="pill-btn yellow-toggle-btn" onclick="toggleSongsByColor(this, 'yellow')"
                       style="background:#1a1a1a;border:1px solid #444;border-radius:12px;color:#888;font-size:10px;padding:3px 8px;cursor:pointer;white-space:nowrap;transition:all 0.2s;">🟡 Gelbe ausgrauen</button>
             </div>
+            {# Klartext-Hinweis: dieser Act hat KEINE Setlist.fm-Daten, nur Spotify-Ersatz #}
+            {% if _set_type == 'Spotify Top-10' %}
+            <div class="spotify-fallback-banner" style="background:#07280f;border:1px solid #1db95455;color:#1ed760;padding:6px 10px;border-radius:6px;font-size:11px;margin:4px 0 8px 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span>⚠️ <strong>Keine Setlist.fm-Konzertdaten</strong> für diesen Act — gezeigt werden <strong>Spotify-Top-Songs als Ersatz</strong>. „Neu laden" bringt hier keine echte Setlist.</span>
+            </div>
+            {% endif %}
             {# Hinweisbanner: bei wenig analysierten Konzerten Vorschlag zum Set-Typ-Wechsel #}
             {% if _total_c > 0 and _total_c < 4 %}
             <div class="few-sets-banner" style="background:#2a1f00;border:1px solid #f9c74f44;color:#f9c74f;padding:6px 10px;border-radius:6px;font-size:11px;margin:4px 0 8px 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -1346,16 +1421,45 @@
       <p style="color:#666;font-size:12px;margin:0 0 12px;">Wähle ein Konzert — Playlist in Konzertreihenfolge: Support → Hauptact.</p>
 
       <label class="field-label">Gespeicherte Konzerte</label>
-      <select id="abend-concert-select"
-              onchange="abendPickFromSelect(this)"
-              style="font-size:14px;color:#e0e0e0;background:#0d0d0d;border:1px solid #333;border-radius:8px;padding:8px 10px;width:100%;margin-bottom:12px;">
-        <option value="">— Konzert wählen —</option>
-        {% for a in artists %}{% if a.source != 'Rock im Park' %}
-        <option value="{{ a.name|e }}" data-date="{{ a.date }}" data-venue="{{ (a.venue or '')|e }}" data-city="{{ (a.cities.get(a.date,'') or '')|e }}">
-          {{ a.name }} · {{ a.date[8:10] }}.{{ a.date[5:7] }}.{{ a.date[0:4] }}{% if a.venue and a.venue not in ['Hamburg',''] %} · {{ a.venue }}{% endif %}
-        </option>
-        {% endif %}{% endfor %}
-      </select>
+      <div id="abend-custom-select-wrap" style="position:relative;margin-bottom:12px;">
+        <button type="button" id="abend-custom-select-trigger" onclick="toggleAbendDropdown(event)"
+                style="width:100%;background:#1a1a1a;border:1px solid #333;border-radius:8px;color:#f0f0f0;font-size:14px;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;text-align:left;">
+          <span id="abend-custom-select-label" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">— Konzert wählen —</span>
+          <span style="font-size:11px;color:#888;margin-left:8px;flex-shrink:0;">▾</span>
+        </button>
+        <div id="abend-custom-select-menu" style="display:none;position:absolute;top:calc(100% + 4px);left:0;right:0;max-height:280px;overflow-y:auto;background:#181818;border:1px solid #383838;border-radius:8px;z-index:9999;box-shadow:0 10px 30px rgba(0,0,0,0.9);padding:4px 0;">
+          <div style="padding:6px 8px;border-bottom:1px solid #282828;">
+            <input type="text" id="abend-dropdown-filter" placeholder="🔍 Filtern…"
+                   oninput="filterAbendDropdown(this.value)"
+                   onclick="event.stopPropagation()"
+                   style="width:100%;box-sizing:border-box;background:#0d0d0d;border:1px solid #333;border-radius:6px;color:#fff;font-size:12px;padding:6px 8px;outline:none;">
+          </div>
+          <div id="abend-dropdown-list">
+            {% for a in artists %}{% if a.source != 'Rock im Park' %}
+            <div class="abend-custom-option"
+                 data-artist="{{ a.name|e }}"
+                 data-date="{{ a.date }}"
+                 data-venue="{{ (a.venue or '')|e }}"
+                 data-city="{{ (a.cities.get(a.date,'') or '')|e }}"
+                 onclick="pickAbendCustomOption('{{ a.name|e }}', '{{ a.date }}', '{{ (a.venue or '')|e }}', '{{ (a.cities.get(a.date,'') or '')|e }}')"
+                 style="padding:8px 12px;cursor:pointer;font-size:13px;border-bottom:1px solid #222;display:flex;justify-content:space-between;align-items:center;gap:8px;"
+                 onmouseover="this.style.background='#282828'" onmouseout="this.style.background='transparent'">
+              <div style="font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ a.name }}</div>
+              <div style="font-size:11px;color:#a8dadc;flex-shrink:0;text-align:right;">{{ a.date[8:10] }}.{{ a.date[5:7] }}.{{ a.date[0:4] }}{% if a.venue and a.venue not in ['Hamburg',''] %} · <span style="color:#888;">{{ a.venue }}</span>{% endif %}</div>
+            </div>
+            {% endif %}{% endfor %}
+            <div id="abend-dropdown-empty" style="display:none;padding:12px;color:#888;font-size:12px;text-align:center;">Keine Konzerte gefunden</div>
+          </div>
+        </div>
+        <select id="abend-concert-select" onchange="abendPickFromSelect(this)" style="display:none;">
+          <option value="">— Konzert wählen —</option>
+          {% for a in artists %}{% if a.source != 'Rock im Park' %}
+          <option value="{{ a.name|e }}" data-date="{{ a.date }}" data-venue="{{ (a.venue or '')|e }}" data-city="{{ (a.cities.get(a.date,'') or '')|e }}">
+            {{ a.name }} · {{ a.date[8:10] }}.{{ a.date[5:7] }}.{{ a.date[0:4] }}{% if a.venue and a.venue not in ['Hamburg',''] %} · {{ a.venue }}{% endif %}
+          </option>
+          {% endif %}{% endfor %}
+        </select>
+      </div>
 
       <!-- Konzert-Suche -->
       <div style="display:flex;gap:6px;margin-bottom:6px;">
@@ -1496,6 +1600,20 @@
             </button>
           </div>
           <div id="cover-grid-abend" class="pl-cover-grid"></div>
+          <!-- Strg+V / Datei-Upload + Schnellsuche -->
+          <div id="cover-paste-abend" class="pl-cover-paste-zone" tabindex="0" data-playlist-id="abend"
+               onclick="document.getElementById('cover-file-abend').click()"
+               ondragover="event.preventDefault();this.classList.add('dragover')"
+               ondragleave="this.classList.remove('dragover')"
+               ondrop="handleCoverDrop(event,'abend',this)">
+            📋 Bild mit <strong>Strg+V</strong> einfügen (oder hier klicken / Bild reinziehen)
+          </div>
+          <input id="cover-file-abend" type="file" accept="image/*" style="display:none"
+                 onchange="handleCoverFileInput(this,'abend')">
+          <div class="pl-cover-quick-links">
+            <button type="button" class="pl-cover-quick-link" onclick="openExternalCoverSearch('abend','eventim')">🎫 Auf Eventim suchen</button>
+            <button type="button" class="pl-cover-quick-link" onclick="openExternalCoverSearch('abend','google')">🔍 Google Bilder</button>
+          </div>
           <!-- Manuelle URL als Fallback -->
           <div style="margin-top:8px;display:flex;gap:6px;align-items:center;">
             <input id="cover-url-abend" type="text" placeholder="Oder Bild-URL direkt einfügen…"
@@ -1529,6 +1647,18 @@
         <div id="playlists-grid" style="display:flex;flex-direction:column;gap:10px;"></div>
       </div>
       <div id="playlists-error" style="display:none;color:#e05555;font-size:13px;padding:8px 0;"></div>
+    </div>
+
+    <!-- ── Schnappschüsse-Übersicht (Tab 3) ── -->
+    <div class="card" id="all-snapshots-card" style="margin-top:16px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <h2 style="margin:0;font-size:16px;">🗂️ Gespeicherte Schnappschüsse</h2>
+        <button type="button" onclick="loadAllSnapshotsView()" style="background:none;border:1px solid #333;color:#888;border-radius:6px;padding:3px 8px;font-size:11px;cursor:pointer;">↺ Aktualisieren</button>
+      </div>
+      <p style="color:#666;font-size:12px;margin:0 0 12px;">Gesicherte Setlists für Konzerte & Festivals — können hier direkt als eigenständige Spotify-Playlist angelegt oder im Abend-Tab geöffnet werden.</p>
+      <div id="all-snapshots-list" style="display:flex;flex-direction:column;gap:8px;">
+        <div style="font-size:12px;color:#888;padding:8px 0;">Lade Schnappschüsse…</div>
+      </div>
     </div>
   </div>
 
@@ -1617,17 +1747,24 @@
 
 <!-- ── Tab-Navigation ── -->
 <script>
-document.addEventListener('DOMContentLoaded', function() {
+function syncActionBarVisibility() {
   var actionBar = document.getElementById('action-bar');
+  var mixRadio = document.getElementById('r-mix');
+  if (!actionBar || !mixRadio) return;
+  actionBar.style.display = mixRadio.checked ? 'flex' : 'none';
+}
+
+document.addEventListener('DOMContentLoaded', function() {
   function updateSideEffects() {
-    var isMix = document.getElementById('r-mix').checked;
-    if (actionBar) actionBar.style.display = isMix ? '' : 'none';
-    if (document.getElementById('r-playlists').checked) loadPlaylists();
+    syncActionBarVisibility();
+    if (document.getElementById('r-playlists')?.checked) loadPlaylists();
   }
   ['r-mix','r-abend','r-playlists'].forEach(function(id) {
     var el = document.getElementById(id);
     if (el) el.addEventListener('change', updateSideEffects);
   });
+  window.addEventListener('pageshow', syncActionBarVisibility);
+  updateSideEffects();
   initConcertSelections();
   _initActLimits();
   document.querySelectorAll('.song-list').forEach(listEl => _organizeShowOnlyRows(listEl));
@@ -1673,6 +1810,8 @@ document.addEventListener('DOMContentLoaded', function() {
         followPlaylist(id, btn);
       } else if (action === 'search-cover') {
         searchCoverImages(id);
+      } else if (action === 'apply-cover-url') {
+        applyManualCoverUrl(id);
       }
     });
 
@@ -1683,6 +1822,12 @@ document.addEventListener('DOMContentLoaded', function() {
         if (card) {
           e.preventDefault();
           searchCoverImages(card.dataset.id);
+        }
+      } else if (e.key === 'Enter' && e.target.classList.contains('pl-cover-url-input')) {
+        const card = e.target.closest('.pl-card');
+        if (card) {
+          e.preventDefault();
+          applyManualCoverUrl(card.dataset.id);
         }
       }
     });
@@ -1871,10 +2016,13 @@ function loadPlaylists() {
         const nameAttr = p.name.replace(/"/g, '&quot;');
         const bandAttr = matchedArtist ? matchedArtist.replace(/"/g,'&quot;') : '';
         const canEdit = p.is_mine && (plType === 'band' || plType === 'concertify');
-        const defaultQuery = (matchedArtist || p.name.slice(0, 40)).replace(/"/g,'&quot;') + ' tour poster';
+        const coverArtist = p.cover_artist || matchedArtist || '';
+        const rawCoverTour = p.cover_tour || (coverArtist && p.name.includes(' — ') ? p.name.split(' — ').slice(1).join(' — ') : '');
+        const coverTour = rawCoverTour.replace(/\s*[·–-]\s*\d{2}[./]\d{2}[./]\d{4}.*$/, '').trim();
+        const defaultQuery = `${coverArtist || p.name.slice(0, 40)} ${coverTour} tour poster`.replace(/\s+/g, ' ').trim();
         const queryAttr = defaultQuery.replace(/"/g, '&quot;');
         return `
-        <div class="pl-card" data-id="${p.id}" data-name="${nameAttr}" data-type="${plType}" data-band="${bandAttr}" data-query="${queryAttr}">
+        <div class="pl-card" data-id="${p.id}" data-name="${nameAttr}" data-type="${plType}" data-band="${bandAttr}" data-cover-artist="${coverArtist.replace(/"/g,'&quot;')}" data-query="${queryAttr}">
           <div class="pl-card-header js-pl-action" data-action="toggle-card">
             ${p.image
               ? `<img src="${p.image}" class="pl-thumb" id="pl-thumb-${p.id}">`
@@ -1906,10 +2054,27 @@ function loadPlaylists() {
             </div>
             <div class="pl-cover-picker" id="cover-picker-${p.id}">
               <div class="pl-cover-search-row">
-                <input class="pl-cover-search-input" id="cover-q-${p.id}" value="${defaultQuery}" placeholder="Suchbegriff...">
+                <input class="pl-cover-search-input" id="cover-q-${p.id}" value="${queryAttr}" placeholder="Suchbegriff...">
                 <button class="pl-btn pl-btn-cover js-pl-action" data-action="search-cover">Suchen</button>
               </div>
               <div class="pl-cover-grid" id="cover-grid-${p.id}"></div>
+              <div class="pl-cover-paste-zone" id="cover-paste-${p.id}" tabindex="0" data-playlist-id="${p.id}"
+                   onclick="document.getElementById('cover-file-${p.id}').click()"
+                   ondragover="event.preventDefault();this.classList.add('dragover')"
+                   ondragleave="this.classList.remove('dragover')"
+                   ondrop="handleCoverDrop(event,'${p.id}',this)">
+                📋 Bild mit <strong>Strg+V</strong> einfügen (oder hier klicken / Bild reinziehen)
+              </div>
+              <input id="cover-file-${p.id}" type="file" accept="image/*" style="display:none"
+                     onchange="handleCoverFileInput(this,'${p.id}')">
+              <div class="pl-cover-quick-links">
+                <button type="button" class="pl-cover-quick-link" onclick="openExternalCoverSearch('${p.id}','eventim')">🎫 Auf Eventim suchen</button>
+                <button type="button" class="pl-cover-quick-link" onclick="openExternalCoverSearch('${p.id}','google')">🔍 Google Bilder</button>
+              </div>
+              <div class="pl-cover-search-row" style="margin-top:6px;">
+                <input class="pl-cover-url-input" id="cover-url-${p.id}" type="url" placeholder="Oder Bild-URL direkt einfügen">
+                <button class="pl-btn pl-btn-cover js-pl-action" data-action="apply-cover-url">Anwenden</button>
+              </div>
             </div>
           </div>
         </div>`;
@@ -2581,7 +2746,10 @@ loadSearchSettings();
 const savedTab = localStorage.getItem('gp_active_tab');
 if (savedTab) {
   const el = document.getElementById(savedTab);
-  if (el) el.checked = true;
+  if (el) {
+    el.checked = true;
+    syncActionBarVisibility();
+  }
   localStorage.removeItem('gp_active_tab');
 }
 
@@ -2590,7 +2758,10 @@ const urlParams = new URLSearchParams(window.location.search);
 const restoreAbend = urlParams.get('restore_abend');
 if (restoreAbend) {
   const abendTab = document.getElementById('r-abend');
-  if (abendTab) abendTab.checked = true;
+  if (abendTab) {
+    abendTab.checked = true;
+    syncActionBarVisibility();
+  }
   const abendArtistInput = document.getElementById('abend-artist-manual');
   if (abendArtistInput) {
     abendArtistInput.value = restoreAbend;
@@ -2609,18 +2780,17 @@ updateStep4Status();
 if (window.location.search) history.replaceState(null, '', '/');
 
 function updateRefreshHint() {
-  const cities = _cities.length ? _cities.join(', ') : 'Hamburg';
-  const fests  = _festivals.length ? _festivals.join(', ') : '';
+  const parts = [];
+  if (_cities.length) parts.push(_cities.join(', '));
+  if (_festivals.length) parts.push(_festivals.join(', '));
+  if (!parts.length) parts.push('Hamburg', 'Rock im Park');
 
   // Dynamische Zeitschätzung
   const mins = Math.round(3 + Math.max(0, _cities.length - 1) * 0.5 + _festivals.length * 1);
-  const timeStr = `~${mins} Min`;
+  parts.push(`~${mins} Min`);
 
-  const parts = [cities];
-  if (fests) parts.push(fests);
-  parts.push(timeStr);
-
-  document.getElementById('refresh-sources-hint').textContent = parts.join(' · ');
+  const hintEl = document.getElementById('refresh-sources-hint');
+  if (hintEl) hintEl.textContent = parts.join(' · ');
 }
 
 // Festival-Checkboxen entfernt – Änderungen laufen über togglePresetFestival()
@@ -3330,6 +3500,7 @@ function filterPlaylists(type, btn) {
 }
 
 async function generateCover(btn, playlistId, playlistName, bandName) {
+  if (!btn && !playlistId) return generateMixCover();
   btn.disabled = true;
   btn.textContent = 'Generiere…';
   try {
@@ -3405,7 +3576,9 @@ async function searchCoverImages(playlistId) {
   const realId     = (playlistId === 'abend' && section) ? section.dataset.playlistId : playlistId;
   grid.innerHTML = '<span style="font-size:12px;color:#666;">Suche…</span>';
   try {
-    const artist = playlistId === 'abend' ? (_abendArtist || '') : '';
+    const artist = playlistId === 'abend'
+      ? (_abendArtist || '')
+      : (document.querySelector(`#playlists-grid .pl-card[data-id="${playlistId}"]`)?.dataset.coverArtist || '');
   const r = await fetch('/search_cover_images', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
@@ -3438,9 +3611,21 @@ async function applyCoverUrl(img, playlistId, imageUrl) {
     const data = await r.json();
     if (data.ok) {
       const thumb = document.getElementById('pl-thumb-' + playlistId);
-      if (thumb && thumb.tagName === 'IMG') thumb.src = imageUrl + '?t=' + Date.now();
+      const cleanUrl = decodeURIComponent(imageUrl);
+      if (thumb) {
+        if (thumb.tagName === 'IMG') {
+          thumb.src = cleanUrl;
+        } else {
+          const newImg = document.createElement('img');
+          newImg.src = cleanUrl;
+          newImg.className = 'pl-thumb';
+          newImg.id = 'pl-thumb-' + playlistId;
+          thumb.replaceWith(newImg);
+        }
+      }
       img.style.opacity = '1';
       img.style.border = '2px solid #1db954';
+      if (typeof _showToast === 'function') _showToast('✅ Cover in Spotify gespeichert!', '#1db954');
       const picker = document.getElementById('cover-picker-' + playlistId);
       if (picker) setTimeout(() => picker.style.display = 'none', 800);
     } else {
@@ -3453,6 +3638,148 @@ async function applyCoverUrl(img, playlistId, imageUrl) {
     img.style.opacity = origOpacity;
   }
 }
+
+function applyManualCoverUrl(playlistId) {
+  const input = document.getElementById('cover-url-' + playlistId);
+  if (!input) return;
+  const url = input.value.trim();
+  if (!/^https?:\/\//i.test(url)) {
+    alert('Bitte eine Bild-URL mit https:// eingeben.');
+    return;
+  }
+  applyCoverUrl(input, playlistId, url);
+}
+
+function openExternalCoverSearch(playlistId, target) {
+  const input = document.getElementById('cover-q-' + playlistId);
+  const rawQuery = (input?.value || '').trim();
+  const card = playlistId === 'abend'
+    ? null
+    : document.querySelector(`#playlists-grid .pl-card[data-id="${playlistId}"]`);
+  const artist = playlistId === 'abend'
+    ? (_abendArtist || rawQuery)
+    : (card?.dataset.coverArtist || rawQuery);
+  const q = rawQuery || `${artist} tour poster`;
+  const url = target === 'eventim'
+    ? `https://www.eventim.de/search/?searchterm=${encodeURIComponent(artist)}`
+    : `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(q + ' eventim')}`;
+  window.open(url, '_blank', 'noopener');
+}
+
+function _resolveCoverRealId(playlistId) {
+  if (playlistId === 'abend') {
+    return document.getElementById('abend-cover-section')?.dataset.playlistId || '';
+  }
+  return playlistId || '';
+}
+
+function _updatePlaylistThumb(realId, imgSrc) {
+  if (!realId || !imgSrc) return;
+  const thumb = document.getElementById('pl-thumb-' + realId);
+  if (!thumb) return;
+  if (thumb.tagName === 'IMG') {
+    thumb.src = imgSrc;
+  } else {
+    const newImg = document.createElement('img');
+    newImg.src = imgSrc;
+    newImg.className = 'pl-thumb';
+    newImg.id = 'pl-thumb-' + realId;
+    thumb.replaceWith(newImg);
+  }
+}
+
+async function uploadCoverBlob(playlistId, blob, zoneEl) {
+  const realId = _resolveCoverRealId(playlistId);
+  const zone = zoneEl || document.getElementById('cover-paste-' + playlistId);
+  const origHtml = zone ? zone.innerHTML : '';
+  if (!realId) {
+    // Frueher stiller Abbruch: der Upload passierte nicht und es kam keine Meldung
+    if (zone) zone.innerHTML = '⚠️ Keine Ziel-Playlist — bitte erst die Playlist erstellen bzw. öffnen.';
+    if (typeof _showToast === 'function') _showToast('⚠️ Keine Ziel-Playlist — erst Playlist erstellen', '#f4a261');
+    setTimeout(() => { if (zone && origHtml) zone.innerHTML = origHtml; }, 7000);
+    return;
+  }
+  if (!blob) return;
+  if (zone) zone.innerHTML = '⏳ Cover wird in Spotify hochgeladen…';
+  try {
+    const fd = new FormData();
+    fd.append('playlist_id', realId);
+    fd.append('file', blob, blob.name || 'cover.png');
+    const r = await fetch('/upload_cover_image', { method: 'POST', body: fd });
+    const data = await r.json();
+    if (data.ok) {
+      if (data.preview) _updatePlaylistThumb(realId, data.preview);
+      if (zone) zone.innerHTML = '✅ Cover erfolgreich als Playlist-Bild gespeichert!';
+      if (typeof _showToast === 'function') _showToast('✅ Cover in Spotify gespeichert!', '#1db954');
+      setTimeout(() => { if (zone && origHtml) zone.innerHTML = origHtml; }, 3000);
+    } else {
+      const msg = data.error || 'Upload fehlgeschlagen';
+      if (zone) zone.innerHTML = `❌ ${msg}`;
+      if (typeof _showToast === 'function') _showToast('❌ ' + String(msg).slice(0, 140), '#e63946');
+      setTimeout(() => { if (zone && origHtml) zone.innerHTML = origHtml; }, 9000);
+    }
+  } catch (e) {
+    if (zone) zone.innerHTML = '❌ Netzwerk-Fehler beim Hochladen';
+    setTimeout(() => { if (zone && origHtml) zone.innerHTML = origHtml; }, 4000);
+  }
+}
+
+function handleCoverFileInput(inputEl, playlistId) {
+  const file = inputEl?.files?.[0];
+  if (!file) return;
+  uploadCoverBlob(playlistId, file, document.getElementById('cover-paste-' + playlistId));
+  inputEl.value = '';
+}
+
+function handleCoverDrop(event, playlistId, zoneEl) {
+  event.preventDefault();
+  zoneEl?.classList.remove('dragover');
+  const file = event.dataTransfer?.files?.[0];
+  if (file && file.type.startsWith('image/')) {
+    uploadCoverBlob(playlistId, file, zoneEl);
+  }
+}
+
+// Globaler Strg+V-Listener: sobald ein Cover-Picker offen ist, Bild aus Zwischenablage direkt hochladen
+document.addEventListener('paste', function(e) {
+  const items = e.clipboardData?.items;
+  if (!items) return;
+  let imageBlob = null;
+  for (let i = 0; i < items.length; i++) {
+    if (items[i].type && items[i].type.startsWith('image/')) {
+      imageBlob = items[i].getAsFile();
+      break;
+    }
+  }
+  if (!imageBlob) return;
+
+  // Ziel-Picker bestimmen: fokussierte Paste-Zone > offener Tab-3-Picker > offener Abend-Cover-Picker
+  let targetId = '';
+  let targetZone = null;
+  const activeZone = document.activeElement?.closest?.('.pl-cover-paste-zone');
+  if (activeZone && activeZone.dataset.playlistId) {
+    targetId = activeZone.dataset.playlistId;
+    targetZone = activeZone;
+  } else {
+    const openPicker = Array.from(document.querySelectorAll('.pl-cover-picker')).find(el => el.style.display === 'block');
+    if (openPicker) {
+      targetId = openPicker.id.replace('cover-picker-', '');
+      targetZone = document.getElementById('cover-paste-' + targetId);
+    } else {
+      const abendSec = document.getElementById('abend-cover-section');
+      if (abendSec && abendSec.style.display !== 'none' && abendSec.dataset.playlistId) {
+        targetId = 'abend';
+        targetZone = document.getElementById('cover-paste-abend');
+      }
+    }
+  }
+  if (!targetId) {
+    if (typeof _showToast === 'function') _showToast('Kein Cover-Feld aktiv — Cover-Bereich öffnen und in die Ablage klicken', '#f4a261');
+    return;
+  }
+  e.preventDefault();
+  uploadCoverBlob(targetId, imageBlob, targetZone);
+});
 
 function toggleDates(el) {
   const item = el.closest('.artist-item');
@@ -3611,7 +3938,175 @@ let _prevBtn        = null;
 let _prevUri        = null;
 let _embedController = null;
 let _embedPlaying   = false;
+let _embedBuffering = false;
 let _spotifyIFrameAPI = null;
+
+// ── Hörproben-Kette: alle ausgewählten Songs nacheinander abspielen ─────────
+let _hpQueue      = [];   // [{uri, name, row}]
+let _hpIndex      = -1;
+let _hpActive     = false;
+let _hpAdvancing  = false;
+let _hpProgressAt = 0;    // letzter Playback-Fortschritt (ms) — Watchdog-Basis
+let _hpEverPlayed = false; // Track hat mindestens einmal gespielt (Pausen respektieren)
+let _hpKicks      = 0;    // play()-Nachstöße pro Track
+let _hpTimer      = null; // Monitor-Intervall
+let _hpStartTries = 0;
+
+function hpShuffleEnabled() { return localStorage.getItem('gp_hoerprobe_shuffle') === '1'; }
+
+function hpToggleShuffle(btn) {
+  const on = !hpShuffleEnabled();
+  localStorage.setItem('gp_hoerprobe_shuffle', on ? '1' : '0');
+  hpRenderShuffleBtn();
+  // Laufende Kette: nur den noch nicht gespielten Rest neu mischen
+  if (_hpActive && _hpIndex < _hpQueue.length - 2) {
+    const tail = _hpQueue.splice(_hpIndex + 1);
+    if (on) hpShuffleArray(tail);
+    _hpQueue = _hpQueue.concat(tail);
+  }
+}
+
+function hpRenderShuffleBtn() {
+  const b = document.getElementById('hp-shuffle');
+  if (!b) return;
+  const on = hpShuffleEnabled();
+  b.textContent = on ? '🔀 Zufall: An' : '🔀 Zufall: Aus';
+  b.style.borderColor = on ? '#8b7bff' : '#333';
+  b.style.color = on ? '#c9bcff' : '#777';
+}
+
+function hpRenderBtn() {
+  const b = document.getElementById('hp-btn');
+  if (!b) return;
+  b.textContent = _hpActive ? '🎧 Hörproben ⏸' : '🎧 Hörproben ▶';
+}
+
+function hpRenderCounter() {
+  const c = document.getElementById('hp-counter');
+  if (!c) return;
+  c.textContent = _hpActive ? (_hpIndex + 1) + '/' + _hpQueue.length : '';
+}
+
+function hpShuffleArray(a) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+}
+
+function _hpCollect() {
+  const out = [];
+  const seen = new Set();
+  document.querySelectorAll('.song-list .song-row').forEach(row => {
+    if (row.dataset.showOnly === '1') return;               // Show-Elemente (kein Track)
+    const uri = row.dataset.uri;
+    if (!uri || !uri.startsWith('spotify:track:')) return;  // nur geprüfte, grüne Songs
+    const cb = row.querySelector('input.song-exclude-checkbox');
+    if (cb && !cb.checked) return;                          // abgewählte überspringen
+    if (seen.has(uri)) return;                              // Duplikate einmal
+    seen.add(uri);
+    const nameEl = row.querySelector('.song-text');
+    out.push({ uri, name: (row.dataset.song || (nameEl ? nameEl.textContent : '')).trim(), row });
+  });
+  return out;
+}
+
+function hpToggle() {
+  if (_hpActive) hpStop(); else hpStart();
+}
+
+function hpStart() {
+  if (!_spotifyIFrameAPI && _hpStartTries < 10) {   // Script evtl. noch nicht geladen
+    _hpStartTries++;
+    setTimeout(hpStart, 800);
+    return;
+  }
+  _hpStartTries = 0;
+  const q = _hpCollect();
+  if (!q.length) {
+    alert('Keine abspielbaren Songs gefunden.\nErst „Songs laden" und den URL-Abgleich (grüne Punkte) laufen lassen.');
+    return;
+  }
+  if (hpShuffleEnabled()) hpShuffleArray(q);
+  _hpQueue = q;
+  _hpIndex = 0;
+  _hpActive = true;
+  _hpAdvancing = false;
+  hpRenderBtn();
+  clearInterval(_hpTimer);
+  _hpTimer = setInterval(_hpMonitor, 5000);
+  _hpPlayCurrent();
+}
+
+function hpStop() {
+  _hpActive = false;
+  _hpAdvancing = false;
+  clearInterval(_hpTimer);
+  _hpTimer = null;
+  hpRenderBtn();
+  hpRenderCounter();
+  try { if (_embedController) _embedController.pause(); } catch (e) {}
+}
+
+function _hpPlayCurrent() {
+  if (!_hpActive) return;
+  if (_hpIndex >= _hpQueue.length) { hpStop(); return; }
+  const item = _hpQueue[_hpIndex];
+  const trackId = item.uri.split(':')[2];
+  const btn = item.row ? item.row.querySelector('.song-preview-btn') : null;
+
+  if (_prevBtn && _prevBtn !== btn) { _prevBtn.textContent = '▶'; _prevBtn.classList.remove('playing'); }
+  _prevUri = item.uri;
+  _prevBtn = btn;
+  if (btn) { btn.textContent = '⏹'; btn.classList.add('playing'); }
+
+  _hpAdvancing = false;
+  _hpEverPlayed = false;
+  _hpKicks = 0;
+  _hpProgressAt = Date.now();
+  _showSpotifyEmbed(trackId, item.uri);
+  hpRenderCounter();
+}
+
+function _hpAdvance() {
+  if (!_hpActive || _hpAdvancing) return;
+  _hpAdvancing = true;
+  _hpIndex++;
+  setTimeout(_hpPlayCurrent, 350);
+}
+
+function hpNext() { if (_hpActive) { _hpAdvancing = false; _hpIndex++; _hpPlayCurrent(); } }
+function hpPrev() { if (_hpActive) { _hpAdvancing = false; _hpIndex = Math.max(0, _hpIndex - 1); _hpPlayCurrent(); } }
+
+function _hpOnUpdate(d) {
+  if (!_hpActive) return;
+  const dur = d.duration || 0;
+  const pos = d.position || 0;
+  if (pos > 0) { _hpProgressAt = Date.now(); _hpEverPlayed = true; }
+  if (_hpAdvancing) return;
+  if (dur > 0 && pos >= dur - 400) { _hpAdvance(); }   // Trackende erreicht
+}
+
+function _hpMonitor() {
+  if (!_hpActive || _hpAdvancing) return;
+  const stuck = Date.now() - _hpProgressAt;
+  if (_embedPlaying) {
+    // "spielt", aber kein Fortschritt (Hänger) → überspringen
+    if (stuck > 60000 && !_embedBuffering) _hpAdvance();
+  } else if (!_hpEverPlayed) {
+    // Track ist nie angesprungen → play() nachstoßen, dann überspringen
+    if (stuck > 15000 && _hpKicks < 2) {
+      _hpKicks++;
+      try { if (_embedController) _embedController.play(); } catch (e) {}
+    } else if (stuck > 75000) {
+      _hpAdvance();
+    }
+  }
+  // Manuell pausierte Tracks (_hpEverPlayed) bleiben pausiert — kein Eingriff
+}
+
+document.addEventListener('DOMContentLoaded', () => { hpRenderShuffleBtn(); hpRenderBtn(); });
+
 let _currentLiked   = false;
 
 // Spotify Embed IFrame API — wird von externem Script gecallt
@@ -3632,6 +4127,21 @@ function playPreview(btn, uri) {
       _hideSpotifyEmbed();
     }
     return;
+  }
+
+  // Läuft eine Hörproben-Kette? Klick springt in der Kette dorthin (wenn enthalten)
+  if (_hpActive) {
+    const idx = _hpQueue.findIndex(q => q.uri === uri);
+    if (idx >= 0) {
+      _hpIndex = idx;
+      _hpAdvancing = false;
+      _hpEverPlayed = false;
+      _hpKicks = 0;
+      _hpProgressAt = Date.now();
+      hpRenderCounter();
+    } else {
+      hpStop();   // Song außerhalb der Kette → Kette beenden, normal weiterspielen
+    }
   }
 
   if (_prevBtn && _prevBtn !== btn) { _prevBtn.textContent = '▶'; _prevBtn.classList.remove('playing'); }
@@ -3661,6 +4171,11 @@ function _showSpotifyEmbed(trackId, uri) {
             'style="background:none;border:1px solid #333;border-radius:50%;width:22px;height:22px;font-size:13px;font-weight:700;cursor:pointer;padding:0;line-height:1;color:#aaa;transition:all .15s;" ' +
             'title="Zu Liked Songs hinzufuegen / entfernen">+</button>' +
           '<span style="font-size:10px;color:#444;">Leertaste = Play/Pause</span>' +
+        '</div>' +
+        '<div style="display:flex;align-items:center;gap:4px;">' +
+          '<button onclick="hpPrev()" title="Vorheriger Song (Hörproben-Kette)" style="background:none;border:1px solid #333;border-radius:6px;color:#999;font-size:11px;padding:2px 8px;cursor:pointer;">⏮</button>' +
+          '<span id="hp-counter" style="font-size:10px;color:#666;min-width:34px;text-align:center;"></span>' +
+          '<button onclick="hpNext()" title="Nächster Song (Hörproben-Kette)" style="background:none;border:1px solid #333;border-radius:6px;color:#999;font-size:11px;padding:2px 8px;cursor:pointer;">⏭</button>' +
         '</div>' +
         '<button onclick="_hideSpotifyEmbed()" ' +
           'style="background:none;border:none;color:#666;font-size:14px;cursor:pointer;padding:0 4px;" ' +
@@ -3703,7 +4218,9 @@ function _showSpotifyEmbed(trackId, uri) {
         _embedController = controller;
         controller.addListener('playback_update', (ev) => {
           _embedPlaying = !ev.data.isPaused;
+          _embedBuffering = !!ev.data.isBuffering;
           if (_prevBtn) _prevBtn.textContent = _embedPlaying ? '⏹' : '▶';
+          _hpOnUpdate(ev.data);
         });
         controller.addListener('ready', () => {
           setTimeout(() => { try { controller.play(); } catch(e) {} }, 200);
@@ -4006,6 +4523,21 @@ function fetchSongsForArtist(listEl, needed, force = false) {
           const btn2  = item2 && item2.querySelector('.mix-tour-btn');
           if (btn2) _applyTourBtn(btn2, data.set_type);
         }
+        // Klartext-Hinweis bei Spotify-Fallback (keine Setlist.fm-Konzertdaten)
+        {
+          let _fb = listEl.querySelector('.spotify-fallback-banner');
+          if (data.set_type === 'Spotify Top-10') {
+            if (!_fb) {
+              _fb = document.createElement('div');
+              _fb.className = 'spotify-fallback-banner';
+              _fb.style.cssText = 'background:#07280f;border:1px solid #1db95455;color:#1ed760;padding:6px 10px;border-radius:6px;font-size:11px;margin:4px 0 8px 0;';
+              _fb.innerHTML = '⚠️ <strong>Keine Setlist.fm-Konzertdaten</strong> für diesen Act — gezeigt werden <strong>Spotify-Top-Songs als Ersatz</strong>. „Neu laden" bringt hier keine echte Setlist.';
+              listEl.insertBefore(_fb, listEl.firstChild);
+            }
+          } else if (_fb) {
+            _fb.remove();
+          }
+        }
       }
     }
     const scores     = data.scores     || {};
@@ -4291,10 +4823,11 @@ async function checkSpotifyForList(listEl) {
           else row.appendChild(btn);
         }
       } else if (isRateLimited) {
-        // Rate-limited: Song behalten, gelber Dot — wird später aufgelöst
+        // Rate-limited: Song behalten, gelber Dot mit Tooltip und Klick-Retry
         if (dot) {
           dot.className = 'song-status error';
-          dot.title = 'Spotify gesperrt — URI noch nicht aufgelöst';
+          dot.title = 'Spotify API-Suchlimit erreicht — Song bleibt in der Liste. Klicken zum erneuten Prüfen.';
+          dot.onclick = () => { dot.className = 'song-status checking'; dot.onclick = null; checkSpotifyForList(listEl); };
         }
         // NICHT als checked markieren → wird beim nächsten Check nochmal versucht
       } else if (isShowOnlyTitle(song)) {
@@ -4310,10 +4843,10 @@ async function checkSpotifyForList(listEl) {
     });
     _organizeShowOnlyRows(listEl);
     refreshSongList(listEl);
-    // Automatisch auffüllen nur wenn User "Songs laden" gedrückt hat — nicht beim Seiten-Auto-Check
+    // Automatisch auffüllen nur wenn NICHT rate-limited und User "Songs laden" gedrückt hat
     const lastFetch = parseInt(listEl.dataset.lastFetchCount ?? '1');
     const refillTries = parseInt(listEl.dataset.refillTries || '0');
-    if (HAS_KI && songsLoaded && lastFetch > 0 && refillTries < 3) {
+    if (!isRateLimited && HAS_KI && songsLoaded && lastFetch > 0 && refillTries < 3) {
       listEl.dataset.refillTries = refillTries + 1;
       const limit = getLimit();
       let verified = 0;
@@ -4360,6 +4893,28 @@ async function checkSpotifyForList(listEl) {
 }
 
 // ── Schritt 3: Alle Songs laden (gestaffelt) ──────────────────────
+// ── Artist-Liste bis unten ausfuellen (kein leerer Platz unter der Liste) ──
+function _fitArtistList() {
+  const list = document.querySelector('.artist-list');
+  if (!list) return;
+  const bar = document.getElementById('action-bar');
+  let reserve = 24;
+  if (bar && bar.style.display !== 'none') {
+    const h = bar.getBoundingClientRect().height;
+    if (h > 0) reserve = h + 12;
+  }
+  const top = list.getBoundingClientRect().top;
+  list.style.maxHeight = Math.max(320, Math.floor(window.innerHeight - top - reserve)) + 'px';
+}
+window.addEventListener('resize', _fitArtistList);
+document.addEventListener('DOMContentLoaded', () => {
+  _fitArtistList();
+  const bar = document.getElementById('action-bar');
+  if (bar && typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(_fitArtistList).observe(bar);
+  }
+});
+
 function toggleSettingsCards(forceOpen) {
   const body    = document.getElementById('settings-body');
   const arrow   = document.getElementById('settings-arrow');
@@ -4367,6 +4922,7 @@ function toggleSettingsCards(forceOpen) {
   const open    = forceOpen !== undefined ? forceOpen : body.style.display === 'none';
   body.style.display  = open ? '' : 'none';
   arrow.textContent   = open ? '▴' : '▾';
+  _fitArtistList();
   if (summary) {
     if (!open) {
       const from  = document.getElementById('dateFrom')?.value || '';
@@ -4391,7 +4947,7 @@ async function loadAllSongs() {
   _songsVisible = true;
   _loadAborted = false;
   const limit = getLimit();
-  const BATCH = 3;
+  const BATCH = 2;
 
   const needFetch    = [];  // Künstler die noch Songs brauchen (Setlist.fm / Gemini)
   const onlyExisting = [];  // Künstler mit genug vorhandenen Songs
@@ -4416,27 +4972,63 @@ async function loadAllSongs() {
     }
   });
 
-  // Set-Typ für alle Headliner parallel auflösen (API-Calls) bevor Songs geladen werden
-  await Promise.all(toAutoSet.map(({ item, listEl }) => _autoSetTyp(item, listEl)));
+  // Set-Typ für alle Headliner sequentiell auflösen (vermeidet Burst-API-Aufrufe)
+  if (toAutoSet.length > 0) {
+    _showToast(`🔍 Ermittle Set-Typen für ${toAutoSet.length} Bands…`, '#1db954');
+    for (const { item, listEl } of toAutoSet) {
+      if (_loadAborted) break;
+      await _autoSetTyp(item, listEl);
+    }
+  }
   toAutoSet.forEach(({ listEl, perNeeded }) => needFetch.push({ listEl, needed: perNeeded }));
 
-  pendingFetch = needFetch.length;
+  const totalFetch = needFetch.length;
+  let doneFetch = 0;
+  pendingFetch = totalFetch;
   updateStep4Status();
 
   // Spotify-Check für Künstler mit vorhandenen Songs
-  for (let i = 0; i < onlyExisting.length; i += BATCH) {
-    if (_loadAborted) break;
-    await Promise.all(onlyExisting.slice(i, i + BATCH).map(l => checkSpotifyForList(l)));
+  if (onlyExisting.length > 0) {
+    _showToast(`🔍 Prüfe Spotify für ${onlyExisting.length} Künstler…`, '#1db954');
+    for (let i = 0; i < onlyExisting.length; i += BATCH) {
+      if (_loadAborted) break;
+      await Promise.all(onlyExisting.slice(i, i + BATCH).map(l => checkSpotifyForList(l)));
+    }
   }
 
   // Songs nachladen (Setlist.fm + ggf. Gemini)
   for (let i = 0; i < needFetch.length; i += BATCH) {
     if (_loadAborted) { pendingFetch = 0; break; }
-    await Promise.all(needFetch.slice(i, i + BATCH).map(({ listEl, needed }) => {
-      pendingFetch--;
-      updateStep4Status();
-      return fetchSongsForArtist(listEl, needed);
+    const batch = needFetch.slice(i, i + BATCH);
+    const batchNames = batch.map(b => b.listEl.dataset.artist || 'Band').filter(Boolean);
+    const pct = totalFetch > 0 ? Math.round((doneFetch / totalFetch) * 100) : 0;
+    _showToast(`⏳ [${doneFetch}/${totalFetch} · ${pct}%] Lade: ${batchNames.join(', ')}…`, '#1db954');
+
+    await Promise.all(batch.map(async ({ listEl, needed }) => {
+      // Optisches Feedback an der Künstler-Zeile: Spinner / Badge
+      const item = listEl.closest('.artist-item');
+      let loadingBadge = null;
+      if (item) {
+        const header = item.querySelector('.artist-header') || item;
+        loadingBadge = document.createElement('span');
+        loadingBadge.className = 'artist-loading-badge';
+        loadingBadge.style.cssText = 'color:#f9a825;font-size:11px;margin-left:8px;font-weight:600;';
+        loadingBadge.textContent = '⏳ lädt Setlist…';
+        header.appendChild(loadingBadge);
+      }
+      try {
+        await fetchSongsForArtist(listEl, needed);
+      } finally {
+        if (loadingBadge) loadingBadge.remove();
+        doneFetch++;
+        pendingFetch--;
+        updateStep4Status();
+      }
     }));
+  }
+  if (!_loadAborted && totalFetch > 0) {
+    _showToast(`✅ Alle Songs geladen (${totalFetch} Bands fertig)!`, '#1db954');
+    setTimeout(_hideToast, 4000);
   }
   updateStep4Status();
   updateStep3Label();
@@ -4642,7 +5234,7 @@ function loadSpotifyFallback(btn) {
   const listEl = btn.closest('.song-list');
   const artist = listEl.dataset.artist;
   
-  btn.textContent = 'Lade...';
+  btn.textContent = '⏳ Lade Top-Songs…';
   btn.disabled = true;
 
   const payload = {
@@ -4667,6 +5259,7 @@ function loadSpotifyFallback(btn) {
       const emptyRow = listEl.querySelector('.song-row:not([data-song])');
       if (emptyRow) emptyRow.remove();
       
+      let addedCount = 0;
       data.songs.forEach(title => {
         // Prüfen ob Song schon in der Liste
         let existing = null;
@@ -4681,9 +5274,13 @@ function loadSpotifyFallback(btn) {
         row.className = 'song-row manual-song';
         row.dataset.song = title;
         row.dataset.type = "setlist";
+        row.style.display = 'flex';
         
         const uri = data.uris && data.uris[title];
-        if (uri) row.dataset.uri = uri;
+        if (uri) {
+          row.dataset.uri = uri;
+          row.dataset.checked = '1';
+        }
         
         const badgeHTML = `<span class="song-badge badge-pred-hoch" title="Spotify Top 10">🎯 Spotify</span>`;
         const playBtnHTML = uri ? `<button type="button" class="song-preview-btn" onclick="playPreview(this,'${uri}')" title="Abspielen">▶</button>` : '';
@@ -4705,23 +5302,30 @@ function loadSpotifyFallback(btn) {
           saveSetlistForArtist(listEl);
         });
         
-        const btnContainer = listEl.querySelector('.more-btn');
-        if (btnContainer) {
-          listEl.insertBefore(row, btnContainer.previousElementSibling);
+        const insertTarget = listEl.querySelector('.add-song-wrap') || listEl.querySelector('.more-btn') || null;
+        if (insertTarget) {
+          listEl.insertBefore(row, insertTarget);
         } else {
           listEl.appendChild(row);
         }
+        addedCount++;
       });
+      refreshSongList(listEl);
+      showSongList(listEl);
       saveSetlistForArtist(listEl);
       checkSpotifyForList(listEl);
+      if (typeof updateStep4Status === 'function') updateStep4Status();
+      _showQuickToast(`✓ ${addedCount} Top-Songs von Spotify hinzugefügt`);
     } else {
-      alert("Fehler oder keine Spotify Tracks gefunden.");
+      _showToast('Keine Top-Songs auf Spotify für diesen Künstler gefunden', '#f4a261');
+      setTimeout(_hideToast, 4000);
     }
   })
   .catch(err => {
     btn.textContent = '🎧 Top-10 (Spotify)';
     btn.disabled = false;
-    alert("API Fehler: " + err);
+    _showToast('❌ Fehler beim Laden der Spotify Top-Songs: ' + err, '#e63946');
+    setTimeout(_hideToast, 5000);
   });
 }
 
@@ -4731,8 +5335,77 @@ let _abendDate         = '';
 let _abendVenue        = '';
 let _abendCity         = '';
 let _abendTour         = '';
+let _abendActiveTour   = '';  // echte aktive Tour des Konzerts (bleibt auch bei Best-of-Wechsel erhalten)
 let _abendSelectedTour = '';  // aktuelle Tour-Auswahl (leer = kein Filter)
+let _abendUserPickedTour = false; // explizite Nutzerwahl im aktuellen Konzert (nicht aus Cache)
+let _abendFetchSeq     = 0;   // Schutz gegen veraltete _abendFetchSongs-Antworten
 let _abendTourOptions  = [];  // [{value, label, class}] für das Dropdown
+
+function _abendEffectiveTour() {
+  if (_abendSelectedTour && !_abendSelectedTour.startsWith('__')) return _abendSelectedTour;
+  if (_abendActiveTour && !_abendActiveTour.startsWith('__')) return _abendActiveTour;
+  if (_abendTour && !_abendTour.startsWith('__')) return _abendTour;
+  return '';
+}
+
+function toggleAbendDropdown(e) {
+  if (e) e.stopPropagation();
+  const menu = document.getElementById('abend-custom-select-menu');
+  if (!menu) return;
+  const isShown = menu.style.display === 'block';
+  menu.style.display = isShown ? 'none' : 'block';
+  if (!isShown) {
+    const filterInput = document.getElementById('abend-dropdown-filter');
+    if (filterInput) {
+      filterInput.value = '';
+      filterAbendDropdown('');
+      setTimeout(() => filterInput.focus(), 50);
+    }
+  }
+}
+
+function filterAbendDropdown(query) {
+  const q = (query || '').toLowerCase().trim();
+  const items = document.querySelectorAll('#abend-dropdown-list .abend-custom-option');
+  let visible = 0;
+  items.forEach(el => {
+    const text = el.textContent.toLowerCase();
+    const match = !q || text.includes(q);
+    el.style.display = match ? 'flex' : 'none';
+    if (match) visible++;
+  });
+  const emptyEl = document.getElementById('abend-dropdown-empty');
+  if (emptyEl) emptyEl.style.display = (visible === 0 && items.length > 0) ? 'block' : 'none';
+}
+
+function pickAbendCustomOption(name, date, venue, city) {
+  const menu = document.getElementById('abend-custom-select-menu');
+  if (menu) menu.style.display = 'none';
+
+  const label = document.getElementById('abend-custom-select-label');
+  if (label) {
+    const dateFmt = date ? `${date.slice(8,10)}.${date.slice(5,7)}.${date.slice(0,4)}` : '';
+    label.textContent = `${name} · ${dateFmt}${venue ? ' · ' + venue : ''}`;
+  }
+
+  const sel = document.getElementById('abend-concert-select');
+  if (sel) {
+    sel.value = name;
+  }
+
+  document.getElementById('abend-artist-manual').value = name;
+  document.getElementById('abend-date-manual').value   = date || '';
+  document.getElementById('abend-venue-manual').value  = venue || '';
+  abendLoadConcert();
+}
+
+window.addEventListener('click', (e) => {
+  const wrap = document.getElementById('abend-custom-select-wrap');
+  if (wrap && !wrap.contains(e.target)) {
+    const menu = document.getElementById('abend-custom-select-menu');
+    if (menu) menu.style.display = 'none';
+  }
+});
 
 function abendPickFromSelect(sel) {
   const opt = sel.options[sel.selectedIndex];
@@ -4755,6 +5428,10 @@ async function abendLoadConcert() {
   _abendVenue  = venue;
   _abendCity   = '';
   _abendTour   = '';
+  _abendActiveTour = '';
+  _abendSelectedTour = '';
+  _abendUserPickedTour = false;
+  _abendFetchSeq += 1;
 
   // Header befüllen
   document.getElementById('abend-artist-title').textContent = artist;
@@ -4794,53 +5471,108 @@ async function _abendShowTourDialog(artist) {
   const songList = document.getElementById('abend-song-list');
   document.getElementById('abend-songs-label').textContent = `SETLIST — ${artist.toUpperCase()}`;
 
-  // Option B: Songs sofort aus Cache anzeigen — nicht auf die Setlist.fm-Tourabfrage warten
-  _abendSelectedTour = '';
+  // Tour-Button in Grundzustand bringen (Rest-Zustand vom vorigen Konzert entfernen)
+  const _tbtn = document.getElementById('abend-tour-select-btn');
+  if (_tbtn) {
+    _tbtn.style.display = 'none';
+    _tbtn.textContent = 'Tour wählen ▾';
+    _tbtn.title = '';
+    _tbtn.onclick = (e) => openAbendTourDD(e, _tbtn);
+  }
+
+  // Option B: Songs und Tour-Optionen parallel laden — Tour-Header/Playlist-Name
+  // warten so nicht erst auf die Song-/Spotify-Abfrage.
+  const cachedMixTour = Array.from(document.querySelectorAll('.artist-list .song-list'))
+    .find(el => (el.dataset.artist || '').toLowerCase() === artist.toLowerCase())?.dataset.tourName || '';
+  const cleanCachedTour = (cachedMixTour && !cachedMixTour.startsWith('__') && cachedMixTour !== 'Spotify Top-10') ? cachedMixTour : '';
+  _abendSelectedTour = cleanCachedTour;
+  _abendTour = cleanCachedTour;
+  if (_abendTour) {
+    _abendActiveTour = _abendTour;
+    document.getElementById('abend-tour').textContent = `🎸 ${_abendTour}`;
+    _abendUpdateDescription();
+  }
   songList.innerHTML = '<div style="color:#555;font-size:12px;padding:6px 0;">Lade Songs…</div>';
-  await _abendFetchSongs('concert', '');
 
-  // Tour-Optionen nicht-blockierend nachladen und ins Dropdown daneben füllen
-  let tourData = { active_tour: null, past_tours: [], total_shows: 0 };
-  try {
-    const resp = await fetch(`/get_tour_options?artist=${encodeURIComponent(artist)}`);
-    tourData = await resp.json();
-  } catch(_) {}
+  const tourPromise = (async () => {
+    let tourData = { active_tour: null, past_tours: [], total_shows: 0 };
+    let tourFehler = false;
+    try {
+      const resp = await fetch(`/get_tour_options?artist=${encodeURIComponent(artist)}`);
+      tourData = await resp.json();
+    } catch(_) { tourFehler = true; }
+    if (_abendArtist !== artist) return;
 
-  // Rate-Limit: Songs stehen schon aus dem Cache — Dropdown bleibt einfach leer
-  if (tourData.error === 'rate_limited') return;
+    // Rate-Limit oder Netzwerkfehler NICHT lautlos verschlucken: sichtbaren
+    // Hinweis + Retry-Button zeigen, statt den Tour-Button einfach wegzulassen.
+    if (tourData && tourData.error === 'rate_limited') tourFehler = true;
+    if (tourFehler) { _abendShowTourRetry(); return; }
 
-  const { active_tour, past_tours } = tourData;
-
-  // Tour-Optionen für Dropdown speichern
-  _abendTourOptions = [];
-  if (active_tour) {
-    _abendTourOptions.push({ value: active_tour.name, label: `🎸 ${active_tour.name} (aktiv)`, cls: 'active' });
-  }
-  (past_tours || []).forEach(t => {
-    const yr = t.from ? t.from.slice(0,4) : '';
-    _abendTourOptions.push({ value: t.name, label: `${t.name}${yr ? ` · ${yr}` : ''}`, cls: '' });
-  });
-  _abendTourOptions.push({ value: '__best_of__', label: '⭐ Best-of Setlist', cls: 'best-of' });
-
-  // Dropdown sichtbar machen (aktive Tour als Default), nur wenn es echte Tour-Optionen gibt
-  if (active_tour || (past_tours && past_tours.length)) {
-    const defaultTour = active_tour ? active_tour.name : '';
-    _abendFillTourDropdown(defaultTour);
-    if (defaultTour) {
-      _abendSelectedTour = defaultTour;
-      document.getElementById('abend-tour').textContent = `🎸 ${defaultTour}`;
+    const { active_tour, past_tours } = tourData;
+    if (active_tour && active_tour.name) {
+      _abendActiveTour = active_tour.name;
     }
-  }
+
+    // Tour-Optionen für Dropdown speichern
+    _abendTourOptions = [];
+    if (active_tour) {
+      _abendTourOptions.push({ value: active_tour.name, label: `🎸 ${active_tour.name} (aktiv)`, cls: 'active' });
+    }
+    (past_tours || []).forEach(t => {
+      const yr = t.from ? t.from.slice(0,4) : '';
+      _abendTourOptions.push({ value: t.name, label: `${t.name}${yr ? ` · ${yr}` : ''}`, cls: '' });
+    });
+    _abendTourOptions.push({ value: '__best_of__', label: '⭐ Best-of Setlist', cls: 'best-of' });
+
+    // Dropdown sichtbar machen (aktive Tour oder aktuellste Tour als Default), nur wenn es echte Tour-Optionen gibt
+    if (active_tour || (past_tours && past_tours.length)) {
+      const defaultTour = active_tour ? active_tour.name : (_abendSelectedTour || (past_tours && past_tours[0] ? past_tours[0].name : ''));
+      if (!_abendUserPickedTour && defaultTour) {
+        _abendSelectedTour = defaultTour;
+      }
+      _abendFillTourDropdown(_abendSelectedTour || defaultTour);
+      const displayTour = _abendEffectiveTour();
+      if (displayTour) {
+        _abendTour = displayTour;
+        const icon = (active_tour && displayTour === active_tour.name) ? '🎸' : '🎫';
+        document.getElementById('abend-tour').textContent = `${icon} ${displayTour}`;
+        _abendUpdateDescription();
+      }
+    }
+  })();
+
+  await Promise.all([_abendFetchSongs('concert', ''), tourPromise]);
 }
 
 function _abendFillTourDropdown(selectedValue) {
   const btn = document.getElementById('abend-tour-select-btn');
   if (!btn || !_abendTourOptions.length) return;
   btn.style.display = 'inline-block';
+  btn.title = '';
+  // onclick zurücksetzen — ein vorheriger Retry-Zustand hätte ihn überschrieben
+  btn.onclick = (e) => openAbendTourDD(e, btn);
   if (selectedValue && selectedValue !== '__best_of__') {
       btn.textContent = 'Multi-Tour ▾';
   } else if (selectedValue === '__best_of__') {
       btn.textContent = '⭐ Best-of ▾';
+  } else {
+      btn.textContent = 'Tour wählen ▾';
+  }
+}
+
+// Setlist.fm war gerade nicht verfügbar (Rate-Limit/Netzwerk): statt den Button
+// lautlos wegzulassen, sichtbaren Hinweis + Ein-Klick-Retry zeigen.
+function _abendShowTourRetry() {
+  const btn = document.getElementById('abend-tour-select-btn');
+  if (btn) {
+    btn.style.display = 'inline-block';
+    btn.textContent = '↻ Tour laden';
+    btn.title = 'Tourliste war gerade nicht verfügbar (evtl. Setlist.fm-Limit erreicht). Klick, um erneut zu laden.';
+    btn.onclick = () => { btn.textContent = '…'; _abendShowTourDialog(_abendArtist); };
+  }
+  const tourEl = document.getElementById('abend-tour');
+  if (tourEl && !_abendActiveTour && !_abendTour) {
+    tourEl.textContent = '⚠︎ Tourliste gerade nicht verfügbar — ↻ erneut laden';
   }
 }
 
@@ -4928,12 +5660,20 @@ function openAbendTourDD(event, btn) {
 }
 
 function abendOnTourSelectChange() {
-  // Tour-Label im Header sofort aktualisieren
+  _abendUserPickedTour = true;
+  // Tour-Label im Header und Playlist-Name einheitlich aus _abendEffectiveTour() ableiten;
+  // bei Modus-Wechsel (z. B. Best-of) bleibt die echte Konzert-Tour im Header & Namen erhalten.
+  const displayTour = _abendEffectiveTour();
+  _abendTour = displayTour;
   if (_abendSelectedTour === '__best_of__') {
-    document.getElementById('abend-tour').textContent = '⭐ Best-of Setlist';
-  } else if (_abendSelectedTour) {
-    document.getElementById('abend-tour').textContent = `🎫 ${_abendSelectedTour}`;
+    document.getElementById('abend-tour').textContent = displayTour ? `🎸 ${displayTour}` : '⭐ Best-of Setlist';
+  } else if (displayTour) {
+    const icon = (_abendActiveTour && displayTour === _abendActiveTour) ? '🎸' : '🎫';
+    document.getElementById('abend-tour').textContent = `${icon} ${displayTour}`;
+  } else {
+    document.getElementById('abend-tour').textContent = '';
   }
+  _abendUpdateDescription();
   // Songs für die gewählte Tour neu laden (nicht-blockierend, gleicher Pfad wie Reload)
   const songList = document.getElementById('abend-song-list');
   songList.innerHTML = '<div style="color:#555;font-size:12px;padding:6px 0;">Lade Songs…</div>';
@@ -5118,13 +5858,19 @@ function _esc(str) {
 
 async function selectTour(mode, tourName) {
   _abendSelectedTour = tourName;
+  _abendUserPickedTour = true;
   const songList = document.getElementById('abend-song-list');
 
-  // Tour-Label im Header aktualisieren
+  // Tour-Label im Header aktualisieren (aktive Konzert-Tour bei Best-of erhalten)
+  const displayTour = _abendEffectiveTour();
+  _abendTour = displayTour;
   if (tourName === '__best_of__') {
-    document.getElementById('abend-tour').textContent = '⭐ Best-of Setlist';
-  } else if (tourName) {
-    document.getElementById('abend-tour').textContent = `🎫 ${tourName}`;
+    document.getElementById('abend-tour').textContent = displayTour ? `🎸 ${displayTour}` : '⭐ Best-of Setlist';
+  } else if (displayTour) {
+    const icon = (_abendActiveTour && displayTour === _abendActiveTour) ? '🎸' : '🎫';
+    document.getElementById('abend-tour').textContent = `${icon} ${displayTour}`;
+  } else {
+    document.getElementById('abend-tour').textContent = '';
   }
 
   // Dropdown mit aktueller Auswahl befüllen
@@ -5137,6 +5883,7 @@ async function selectTour(mode, tourName) {
 
 async function _abendFetchSongs(mode = 'concert', tourName = '', force = false) {
   const artist  = _abendArtist;
+  const mySeq   = ++_abendFetchSeq;
   const songList = document.getElementById('abend-song-list');
   songList.dataset.artist = artist;
   try {
@@ -5146,6 +5893,7 @@ async function _abendFetchSongs(mode = 'concert', tourName = '', force = false) 
       body: JSON.stringify({ artist, already_have: [], needed: 40, mode, tour_name: tourName, force, ...getTypeSongCounts() }),
     });
     const data = await resp.json();
+    if (mySeq !== _abendFetchSeq || _abendArtist !== artist) return;
     let   songs     = data.songs     || [];
     const badges    = data.badges    || {};
     const scores    = data.scores    || {};
@@ -5155,6 +5903,14 @@ async function _abendFetchSongs(mode = 'concert', tourName = '', force = false) 
     const positionsHist = data.positions_hist || {};
     const tourActive = data.tour_active || false;
     const concertsN  = data.concerts_analyzed || 0;
+    const serverTour = (data.tour_name || data.set_type || '').trim();
+    if (serverTour && !serverTour.startsWith('__') && serverTour !== 'Spotify Top-10' && !_abendSelectedTour) {
+      _abendSelectedTour = serverTour;
+      _abendTour = serverTour;
+      if (!_abendActiveTour) _abendActiveTour = serverTour;
+      document.getElementById('abend-tour').textContent = `🎸 ${serverTour}`;
+      _abendUpdateDescription();
+    }
 
     // Show-Elemente (Intros/Solos/Transitions/Medleys ohne echten Spotify-Track)
     // standardmäßig ausblenden — Toggle-Feature folgt (TASKS.md Punkt J)
@@ -5190,6 +5946,7 @@ async function _abendFetchSongs(mode = 'concert', tourName = '', force = false) 
         const chkData = await chk.json();
         Object.assign(uriMap, chkData.results || {});
       } catch(_) {}
+      if (mySeq !== _abendFetchSeq || _abendArtist !== artist) return;
     }
 
     const verified = songs.filter(s => uriMap[s]);
@@ -5207,6 +5964,12 @@ async function _abendFetchSongs(mode = 'concert', tourName = '', force = false) 
     if (data.error === 'rate_limited') {
       const retryH = data.retry_after ? Math.round(data.retry_after / 3600) : '?';
       abendExclusionsHtml += `<div style="color:#f9a825;font-size:11px;padding:4px 0;margin-bottom:8px;">⚠️ Setlist.fm Rate-Limit erreicht — zeige letzten Stand.</div>`;
+    }
+    if (data.tour_not_started) {
+      const predSrc = data.mode_used === 'recent_210_prediction'
+        ? `letzten 210 Tagen (${concertsN} Konzerte)`
+        : `⭐ Best-of (${concertsN} Konzerte)`;
+      abendExclusionsHtml += `<div class="tour-not-started-banner" style="color:#a7c7e7;background:#102030;border:1px solid #2a4a6a;border-radius:6px;font-size:11px;padding:5px 8px;margin-bottom:8px;">ℹ️ Tour noch nicht gestartet — Vorhersage aus ${predSrc}</div>`;
     }
 
     let inEncore = false;
@@ -5262,6 +6025,7 @@ async function _abendFetchSongs(mode = 'concert', tourName = '', force = false) 
     document.getElementById('abend-songs-label').textContent =
       `SETLIST — ${artist.toUpperCase()} · ${window._abendModeLabel || ''} · ${songCount} Songs`;
   } catch(e) {
+    if (mySeq !== _abendFetchSeq || _abendArtist !== artist) return;
     songList.innerHTML = '<div style="color:#e63946;font-size:12px;">Fehler beim Laden.</div>';
   }
 }
@@ -5277,7 +6041,12 @@ function abendReloadSongs() {
 
 function openInAbendTab(artist, date, venue) {
   // Tab wechseln
-  document.getElementById('r-abend').checked = true;
+  const abendTab = document.getElementById('r-abend');
+  if (abendTab) {
+    abendTab.checked = true;
+    abendTab.dispatchEvent(new Event('change'));
+  }
+  syncActionBarVisibility();
   // Felder vorausfüllen
   document.getElementById('abend-artist-manual').value = artist;
   document.getElementById('abend-date-manual').value   = date   || '';
@@ -5355,7 +6124,6 @@ function _abendAddSupportActItem(actName, saveToServer) {
   // Songs im Hintergrund sofort laden
   const songEl = item.querySelector('.support-act-songs');
   if (songEl) {
-    songEl.dataset.loaded = '1';
     _abendLoadSupportSongs(songEl, item, '');
   }
 
@@ -5403,8 +6171,7 @@ async function abendToggleSupportSongs(el) {
   item.classList.add('is-open');
   if (arrow) arrow.textContent = '▾';
 
-  if (songEl.dataset.loaded === '1') return;   // nur einmal initial laden
-  songEl.dataset.loaded = '1';
+  if (songEl.dataset.loaded === '1' || songEl.dataset.loading === '1') return;
   await _abendLoadSupportSongs(songEl, item, '');
 }
 
@@ -5438,7 +6205,6 @@ function abendToggleAllSongs(btn) {
       if (item) item.classList.add('is-open');
       if (arrow) arrow.textContent = '▾';
       if (songEl && songEl.dataset.loaded !== '1') {
-        songEl.dataset.loaded = '1';
         await _abendLoadSupportSongs(songEl, item, '');
       }
     });
@@ -5475,7 +6241,6 @@ function abendToggleAllSupportSongs(btn) {
       if (item) item.classList.add('is-open');
       if (arrow) arrow.textContent = '▾';
       if (songEl && songEl.dataset.loaded !== '1') {
-        songEl.dataset.loaded = '1';
         await _abendLoadSupportSongs(songEl, item, '');
       }
     });
@@ -5486,7 +6251,13 @@ function abendToggleAllSupportSongs(btn) {
   }
 }
 
-async function _abendLoadSupportSongs(songEl, item, tourName) {
+async function _abendLoadSupportSongs(songEl, item, tourName, forceRefresh = false) {
+  if (songEl.dataset.loading === '1') return;
+  songEl.dataset.loading = '1';
+  const refreshButton = item.querySelector('.support-refresh-btn');
+  const tourSelect = item.querySelector('.abend-support-tour-select');
+  if (refreshButton) refreshButton.disabled = true;
+  if (tourSelect) tourSelect.disabled = true;
   const artist = songEl.dataset.artist;
   const arrow  = item.querySelector('.act-arrow');
   songEl.innerHTML = '<div style="font-size:11px;color:#555;padding:4px 0;">Lade Songs…</div>';
@@ -5509,16 +6280,31 @@ async function _abendLoadSupportSongs(songEl, item, tourName) {
       </div>
     `;
 
+    if (!item._tourLoaded) {
+      let td = { active_tour: null, past_tours: [] };
+      try { td = await (await fetch(`/get_tour_options?artist=${encodeURIComponent(artist)}`)).json(); } catch(_) {}
+      item._tourOptions = [{ value: '', label: 'Setlist-Typ wählen' }];
+      if (td.active_tour) item._tourOptions.push({ value: td.active_tour.name, label: `🎤 ${td.active_tour.name} (aktuell)` });
+      (td.past_tours || []).forEach(t => { const yr = t.from ? t.from.slice(0,4) : ''; item._tourOptions.push({ value: t.name, label: `${t.name}${yr ? ` · ${yr}` : ''}` }); });
+      item._tourOptions.push({ value: '__concert__', label: '🎵 Konzert' });
+      item._tourOptions.push({ value: '__festival__', label: '🎪 Festival' });
+      item._tourOptions.push({ value: '__best_of__', label: '⭐ Best-of Setlist' });
+      item._tourLoaded = !td.error;
+    }
+    const opts = item._tourOptions.map(o => `<option value="${_esc(o.value)}"${o.value === tourName ? ' selected' : ''}>${o.label}</option>`).join('');
+    const tourSelectHtml = `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px;"><select class="abend-support-tour-select" aria-label="Setlist-Typ und Tour für ${_esc(artist)}" onchange="abendSupportTourChange(this)" style="background:#111;border:1px solid #333;border-radius:6px;color:#ddd;font-size:11px;padding:5px 7px;cursor:pointer;max-width:100%;">${opts}</select><button type="button" class="support-refresh-btn" aria-label="Setlist für ${_esc(artist)} neu laden" onclick="supportRefreshSongs(this)" style="font-size:11px;padding:5px 8px;">Neu laden</button></div>`;
+
     const resp = await fetch('/more_songs', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ artist, already_have: [], needed: 30, mode: 'concert', tour_name: tourName, ...getTypeSongCounts() }),
+      body: JSON.stringify({ artist, already_have: [], needed: 30, mode: 'concert', tour_name: tourName, force: forceRefresh, ...getTypeSongCounts() }),
     });
     const data = await resp.json();
     if (data.error === 'rate_limited') {
-      songEl.innerHTML = '<div style="color:#f9a825;font-size:11px;padding:4px 0;">⚠️ Setlist.fm Rate-Limit — bitte kurz warten und neu aufklappen.</div>' + buttonsHtml;
+      songEl.innerHTML = tourSelectHtml + '<div style="color:#f9a825;font-size:11px;padding:4px 0;">⚠️ Setlist.fm Rate-Limit — bitte kurz warten und neu laden.</div>' + buttonsHtml;
       if (arrow) arrow.textContent = '▾';
       return;
     }
+    songEl.dataset.loaded = '1';
     let   songs         = data.songs || [];
     const badges        = data.badges || {};
     const scores        = data.scores || {};
@@ -5533,7 +6319,7 @@ async function _abendLoadSupportSongs(songEl, item, tourName) {
     songs = songs.filter(s => !showSet.has(s));
 
     if (!songs.length) {
-      songEl.innerHTML = '<div style="font-size:11px;color:#555;padding:4px 0;">Keine Songs gefunden</div>' + buttonsHtml;
+      songEl.innerHTML = tourSelectHtml + '<div style="font-size:11px;color:#555;padding:4px 0;">Keine Songs gefunden</div>' + buttonsHtml;
       if (arrow) arrow.textContent = '▾';
       return;
     }
@@ -5551,22 +6337,6 @@ async function _abendLoadSupportSongs(songEl, item, tourName) {
       } catch(_) {}
     }
     const verified = songs.filter(s => uriMap[s]);
-
-    // Tour-Optionen einmal laden → Dropdown (gleiche Auswahl wie Hauptkünstler)
-    if (!item._tourLoaded) {
-      let td = { active_tour: null, past_tours: [] };
-      try { td = await (await fetch(`/get_tour_options?artist=${encodeURIComponent(artist)}`)).json(); } catch(_) {}
-      item._tourOptions = [];
-      if (td.active_tour) item._tourOptions.push({ value: td.active_tour.name, label: `🎤 ${td.active_tour.name} (aktuell)` });
-      (td.past_tours || []).forEach(t => { const yr = t.from ? t.from.slice(0,4) : ''; item._tourOptions.push({ value: t.name, label: `${t.name}${yr ? ` · ${yr}` : ''}` }); });
-      item._tourOptions.push({ value: '__best_of__', label: '⭐ Best-of Setlist' });
-      item._tourLoaded = true;
-    }
-    let tourSelectHtml = '';
-    if (item._tourOptions && item._tourOptions.length > 1) {
-      const opts = item._tourOptions.map(o => `<option value="${_esc(o.value)}"${o.value === tourName ? ' selected' : ''}>${o.label}</option>`).join('');
-      tourSelectHtml = `<select class="abend-support-tour-select" onchange="abendSupportTourChange(this)" style="background:#111;border:1px solid #333;border-radius:6px;color:#888;font-size:10px;padding:2px 6px;margin-bottom:6px;cursor:pointer;max-width:100%;">${opts}</select>`;
-    }
 
     // Songs rendern (data-Attribute setzen, _applyBadge wie Hauptkünstler)
     let inEncore = false;
@@ -5605,28 +6375,45 @@ async function _abendLoadSupportSongs(songEl, item, tourName) {
                 style="background:#1a1a1a;border:1px solid #444;border-radius:12px;color:#888;font-size:9px;padding:2px 6px;cursor:pointer;white-space:nowrap;transition:all 0.2s;">🟡 Gelbe ausgrauen</button>
       </div>
     `;
-    songEl.innerHTML = tourSelectHtml + supportExclusionsHtml + (rowsHtml || '<div style="font-size:11px;color:#555;padding:4px 0;">Keine Setlist bei Setlist.fm gefunden.</div>') + buttonsHtml;
+    const tourNotStartedHtml = data.tour_not_started
+      ? `<div class="tour-not-started-banner" style="color:#a7c7e7;background:#102030;border:1px solid #2a4a6a;border-radius:6px;font-size:11px;padding:4px 8px;margin-bottom:6px;">ℹ️ Tour noch nicht gestartet — Vorhersage aus ${data.mode_used === 'recent_210_prediction' ? `letzten 210 Tagen (${concertsN} Konzerte)` : `⭐ Best-of (${concertsN} Konzerte)`}</div>`
+      : '';
+    songEl.innerHTML = tourSelectHtml + tourNotStartedHtml + supportExclusionsHtml + (rowsHtml || '<div style="font-size:11px;color:#555;padding:4px 0;">Keine Setlist bei Setlist.fm gefunden.</div>') + buttonsHtml;
     songEl.querySelectorAll('.song-row').forEach(row => {
       _applyBadge(row, row.dataset.badge || 'setlist', parseFloat(row.dataset.score) || 0);
     });
     updateBulkButtonsState(songEl);
     if (arrow) arrow.textContent = '▾';
   } catch(e) {
-    songEl.innerHTML = '<div style="font-size:11px;color:#e63946;padding:4px 0;">Fehler beim Laden.</div>';
-    // try to append buttons even on error if buttonsHtml was defined (it's block scoped though)
-    // To avoid refactoring the whole try/catch let's just append the fallback statically here:
-    songEl.innerHTML += `
+    const options = (item._tourOptions || [{value: tourName || '', label: tourName || 'Setlist-Typ wählen'}])
+      .map(option => `<option value="${_esc(option.value)}"${option.value === tourName ? ' selected' : ''}>${option.label}</option>`).join('');
+    const controls = `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px;"><select class="abend-support-tour-select" aria-label="Setlist-Typ und Tour für ${_esc(artist)}" onchange="abendSupportTourChange(this)">${options}</select><button type="button" class="support-refresh-btn" aria-label="Setlist für ${_esc(artist)} neu laden" onclick="supportRefreshSongs(this)">Neu laden</button></div>`;
+    songEl.innerHTML = controls + '<div style="font-size:11px;color:#e63946;padding:4px 0;">Fehler beim Laden.</div>' + `
       ${HAS_KI ? '<button type="button" class="more-btn gemini-only-btn" onclick="loadMoreSongs(this)">＋ Mehr Setlist-Songs</button>' : ''}
       <button type="button" class="more-btn" onclick="loadSpotifyFallback(this)" style="border-color:#1db954; color:#1db954; margin-left:6px;">🎧 Top-10 (Spotify)</button>
     `;
     if (arrow) arrow.textContent = '▾';
+  } finally {
+    songEl.dataset.loading = '0';
+    const currentRefreshButton = item.querySelector('.support-refresh-btn');
+    const currentTourSelect = item.querySelector('.abend-support-tour-select');
+    if (currentRefreshButton) currentRefreshButton.disabled = false;
+    if (currentTourSelect) currentTourSelect.disabled = false;
   }
+}
+
+function supportRefreshSongs(btn) {
+  const item = btn.closest('.support-act-item');
+  const songEl = item?.querySelector('.support-act-songs');
+  const tourName = item?.querySelector('.abend-support-tour-select')?.value || '';
+  if (!item || !songEl || songEl.dataset.loading === '1') return Promise.resolve();
+  return _abendLoadSupportSongs(songEl, item, tourName, true);
 }
 
 function abendSupportTourChange(sel) {
   const item   = sel.closest('.support-act-item');
   const songEl = item.querySelector('.support-act-songs');
-  _abendLoadSupportSongs(songEl, item, sel.value);
+  return _abendLoadSupportSongs(songEl, item, sel.value, true);
 }
 
 async function abendSearchSupport() {
@@ -5643,7 +6430,7 @@ async function abendSearchSupport() {
     const data = await resp.json();
     const acts = data.acts || [];
     if (!acts.length) {
-      resEl.innerHTML = '<div style="font-size:11px;color:#555;padding:4px 0;">Keine Ergebnisse</div>';
+      resEl.innerHTML = '<div style="font-size:11px;color:#888;padding:4px 0;line-height:1.5;">Automatisch nichts gefunden (bei kleineren Shows oft so).<br>Tippe die Vorband einfach rechts ins Feld „Support Act hinzufügen…" — Spotify findet sie direkt.</div>';
     } else {
       resEl.innerHTML = acts.map(a =>
         `<div class="support-act-suggestion" onclick="abendConfirmSupport(this,'${a.replace(/'/g,"\\'")}')">
@@ -5709,15 +6496,25 @@ function _abendUpdateDescription() {
                     })
                     .map(el => el.dataset.act);
   const dateFmt = _abendDate ? `${_abendDate.slice(8,10)}.${_abendDate.slice(5,7)}.${_abendDate.slice(0,4)}` : '';
+  const rawTour = _abendEffectiveTour();
+  const tourClean = rawTour ? rawTour.split('|').map(s => s.trim()).filter(Boolean).join(' / ') : '';
+  _abendTour = tourClean;
   const parts = [];
-  if (_abendTour) parts.push(_abendTour);
+  if (tourClean) parts.push(tourClean);
   if (dateFmt)   parts.push(dateFmt);
   if (_abendVenue) parts.push(_abendVenue);
   if (acts.length) parts.push(`Support: ${acts.join(', ')}`);
   const desc = parts.join(' | ');
   document.getElementById('abend-description-preview').textContent = desc || '(noch keine Details)';
-  // Playlist-Name: Artist — Tour oder Datum
-  const nameBase = _abendArtist + (_abendTour ? ` — ${_abendTour}` : dateFmt ? ` – ${dateFmt}` : '');
+  // Playlist-Name: Artist — Tour · Datum (falls Tour bekannt) oder Artist – Datum
+  let nameBase = _abendArtist;
+  if (tourClean && dateFmt) {
+    nameBase = `${_abendArtist} — ${tourClean} · ${dateFmt}`;
+  } else if (tourClean) {
+    nameBase = `${_abendArtist} — ${tourClean}`;
+  } else if (dateFmt) {
+    nameBase = `${_abendArtist} – ${dateFmt}`;
+  }
   if (!document.getElementById('abend-playlist-name').dataset.userEdited) {
     document.getElementById('abend-playlist-name').value = nameBase;
   }
@@ -5853,10 +6650,11 @@ async function createAbendPlaylist() {
         coverSection.dataset.playlistId = data.playlist_id;
         if (coverInput && _abendArtist) {
           const year = _abendDate ? _abendDate.slice(0,4) : new Date().getFullYear();
-          coverInput.value = `${_abendArtist} ${year} tour poster`;
+          coverInput.value = `${_abendArtist} ${_abendSelectedTour && !_abendSelectedTour.startsWith('__') ? _abendSelectedTour : year} tour poster`;
         }
         coverSection.style.display = 'block';
         document.getElementById('cover-grid-abend').innerHTML = '';
+        searchCoverImages('abend');
       }
     }
   } catch(e) {
@@ -5935,8 +6733,12 @@ function resetAbend() {
   document.getElementById('abend-picker-card').style.display = 'block';
   document.getElementById('abend-concert-view').style.display = 'none';
   document.getElementById('abend-concert-select').value = '';
+  const customLabel = document.getElementById('abend-custom-select-label');
+  if (customLabel) customLabel.textContent = '— Konzert wählen —';
   document.getElementById('abend-playlist-result').textContent = '';
-  _abendArtist = _abendDate = _abendVenue = _abendCity = _abendTour = '';
+  _abendArtist = _abendDate = _abendVenue = _abendCity = _abendTour = _abendActiveTour = _abendSelectedTour = '';
+  _abendUserPickedTour = false;
+  _abendFetchSeq += 1;
 }
 
 // Playlist-Name: manuelle Änderung merken
@@ -6118,11 +6920,11 @@ async function removeSupportAct(btn) {
 }
 
 async function toggleSupportActSongs(el) {
-  const item   = el.closest('.support-act-item');
+  const item = el.closest('.support-act-item');
   const songEl = item.querySelector('.support-act-songs');
   const nameEl = item.querySelector('.support-act-name');
-  const arrow  = nameEl?.querySelector('.act-arrow');
-  const open   = songEl.style.display !== 'none';
+  const arrow = nameEl?.querySelector('.act-arrow');
+  const open = songEl.style.display !== 'none';
 
   if (open) {
     songEl.style.display = 'none';
@@ -6134,82 +6936,11 @@ async function toggleSupportActSongs(el) {
   songEl.style.display = 'block';
   item.classList.add('is-open');
   if (arrow) arrow.textContent = '▾';
+  if (songEl.dataset.loaded === '1' || songEl.dataset.loading === '1') return;
 
-  // Songs nur einmal laden
-  if (songEl.dataset.loaded === '1') return;
-  songEl.dataset.loaded = '1';
-
-  if (arrow) arrow.textContent = '⏳';
-
-  const artist = songEl.dataset.artist;
-  songEl.innerHTML = '<div style="font-size:11px;color:#555;padding:4px 0;">Lade Songs...</div>';
-
-  try {
-    const resp = await fetch('/more_songs', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({
-        artist,
-        already_have: [],
-        needed: 8,
-        konzert_songs: 8,
-        festival_songs: 8,
-      }),
-    });
-    const data = await resp.json();
-    const songs = data.songs || [];
-    const badges = data.badges || {};
-    const scores = data.scores || {};
-
-    if (!songs.length) {
-      songEl.innerHTML = '<div style="font-size:11px;color:#555;padding:4px 0;">Keine Songs gefunden</div>';
-      if (arrow) arrow.textContent = '▾';
-      return;
-    }
-
-    // Spotify-Check vor dem Rendern — nur verifizierte Songs zeigen
-    songEl.innerHTML = '<div style="font-size:11px;color:#555;padding:4px 0;">Prüfe Spotify…</div>';
-    const checkResp = await fetch('/check_spotify', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({artist, songs}),
-    });
-    const checkData = await checkResp.json();
-    const uriMap = checkData.results || {};
-    const verified = songs.filter(s => uriMap[s]);
-
-    if (!verified.length) {
-      songEl.innerHTML = '<div style="font-size:11px;color:#555;padding:4px 0;">Keine Songs auf Spotify gefunden</div>';
-      if (arrow) arrow.textContent = '▾';
-      return;
-    }
-
-    songEl.innerHTML = verified.map(s => {
-      const sc  = scores[s] || 0;
-      const cnt = Math.round(sc * 20);
-      const badge = badges[s] || '';
-      const badgeHtml = sc > 0 && !badge.startsWith('prediction')
-        ? `<span class="song-badge ${cnt>=14?'badge-setlist-high':cnt>=6?'badge-setlist-mid':'badge-setlist-low'}" style="font-size:9px;">${cnt}/20</span>`
-        : '';
-      const key = artist + '::' + s;
-      const isExcl = excludedSongs.has(key);
-      const rowClass = isExcl ? 'song-row excluded' : 'song-row';
-      const cbChecked = isExcl ? '' : 'checked';
-      return `<div class="${rowClass}" data-song="${s}" data-type="support" data-uri="${uriMap[s]}" data-checked="1" style="padding:3px 4px;">
-        <input type="checkbox" class="song-exclude-checkbox" style="margin-right:2px;cursor:pointer;" ${cbChecked}>
-        <span class="song-status found"></span>
-        <span class="song-text" style="font-size:11px;">🎵 ${s} ${badgeHtml}</span>
-      </div>`;
-    }).join('');
-    if (arrow) arrow.textContent = '▾';
-  } catch(e) {
-    songEl.innerHTML = '<div style="font-size:11px;color:#e63946;padding:4px 0;">Fehler</div>';
-    if (arrow) arrow.textContent = '▸';
-    item.classList.remove('is-open');
-    songEl.style.display = 'none';
-  }
+  const tourName = item.querySelector('.abend-support-tour-select')?.value || '';
+  await _abendLoadSupportSongs(songEl, item, tourName);
 }
-
 // Spotify-Autocomplete für Support Acts
 let _supportActACTimer = null;
 function supportActSearchDebounced(input) {
@@ -6547,10 +7278,10 @@ function showDone(msg, isError) {
 function goBack() {
   document.getElementById('progress-overlay').classList.remove('visible');
   document.getElementById('main-view').style.display = 'block';
-  document.getElementById('action-bar').style.display = 'flex';
+  syncActionBarVisibility();
 }
 
-function generateCover() {
+function generateMixCover() {
   if (!_lastPlaylistId) return;
   const btn = document.getElementById('cover-btn');
   const statusEl = document.getElementById('cover-status');
@@ -6655,23 +7386,39 @@ async function _fetchTrackSuggestions(input, q) {
   try {
     const r = await fetch(`/search_tracks?artist=${encodeURIComponent(artist)}&q=${encodeURIComponent(q)}`);
     const data = await r.json();
-    if (data.error) {
-      dd.innerHTML = `<div class="add-song-option" style="color:#f4a261;">⚠ ${data.error}</div>`;
+    if (data.error || !data.tracks || data.tracks.length === 0) {
+      const qEsc = q.replace(/"/g, '&quot;').replace(/</g, '&lt;');
+      dd.innerHTML = `
+        <div class="add-song-option" data-uri="" data-title="${qEsc}"
+             onmousedown="addSongFromDropdown(event, '', this.dataset.title)"
+             style="color:#1db954;font-weight:600;">
+          ＋ „${qEsc}“ als Titel hinzufügen (ohne Spotify)
+        </div>` + (data.error ? `<div class="add-song-option" style="color:#888;font-size:11px;">Hinweis: ${data.error}</div>` : '');
       return;
     }
-    if (!data.tracks || data.tracks.length === 0) {
-      dd.innerHTML = '<div class="add-song-option" style="color:#888;">Keine Ergebnisse</div>';
-      return;
-    }
-    dd.innerHTML = data.tracks.map(t =>
+    const qEsc = q.replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    const tracksHtml = data.tracks.map(t =>
       `<div class="add-song-option" data-uri="${t.uri}" data-title="${t.title.replace(/"/g,'&quot;')}"
             onmousedown="addSongFromDropdown(event,this.dataset.uri,this.dataset.title)">
         <span>${t.title}</span>
         <span class="opt-album">${t.album}</span>
       </div>`
     ).join('');
+    const manualOpt = `
+      <div class="add-song-option" data-uri="" data-title="${qEsc}"
+           onmousedown="addSongFromDropdown(event, '', this.dataset.title)"
+           style="color:#888;border-top:1px solid #222;font-size:11px;">
+        ＋ Manuell „${qEsc}“ hinzufügen
+      </div>`;
+    dd.innerHTML = tracksHtml + manualOpt;
   } catch(e) {
-    dd.innerHTML = `<div class="add-song-option" style="color:#f4a261;">Fehler: ${e.message}</div>`;
+    const qEsc = q.replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    dd.innerHTML = `
+      <div class="add-song-option" data-uri="" data-title="${qEsc}"
+           onmousedown="addSongFromDropdown(event, '', this.dataset.title)"
+           style="color:#1db954;font-weight:600;">
+        ＋ „${qEsc}“ als Titel hinzufügen
+      </div>`;
   }
 }
 
@@ -6741,9 +7488,12 @@ async function addSongFromSuggestionDirect(uri, title, panel, listEl) {
   row.dataset.type = 'setlist';
   row.dataset.checked = '1';
   row.dataset.uri = uri;
+  row.style.display = 'flex';
   const cbChecked = isExcl ? '' : 'checked';
+  const playBtn = uri ? `<button type="button" class="song-preview-btn" onclick="playPreview(this, '${uri}')" title="Abspielen">▶</button>` : '';
   row.innerHTML = `<input type="checkbox" class="song-exclude-checkbox" style="margin-right:2px;cursor:pointer;" ${cbChecked}>
     <span class="song-status found"></span>
+    ${playBtn}
     <button type="button" class="song-del" onclick="removeSong(this)" title="Song entfernen">✕</button>
     <span class="song-text">🎵 ${title}</span>`;
 
@@ -6751,6 +7501,10 @@ async function addSongFromSuggestionDirect(uri, title, panel, listEl) {
   const wrap = panel.closest('.add-song-wrap');
   if (firstRow) listEl.insertBefore(row, firstRow);
   else listEl.insertBefore(row, wrap);
+
+  refreshSongList(listEl);
+  saveSetlistForArtist(listEl);
+  if (typeof updateStep4Status === 'function') updateStep4Status();
 
   await fetch('/add_song_to_artist', {
     method: 'POST',
@@ -6932,12 +7686,14 @@ function toggleManualSearch() {
   const open = panel.style.display !== 'none';
   panel.style.display = open ? 'none' : '';
   arrow.textContent = open ? '▾' : '▴';
+  _fitArtistList();
 }
 
 // ── Konzertreise / Einzelkonzert suchen ───────────────────────────
 // ── API-Status-Panel ──────────────────────────────────────────────
 const _API_LABELS = {
   spotify_cc:    'Spotify Suche',
+  spotify_cc2:   'Spotify Suche 2',
   spotify_oauth: 'Spotify Account',
   setlist:       'Setlist.fm',
   gemini:        'Gemini KI',
@@ -7167,6 +7923,7 @@ async function addConcertTrip(btn, artist, date, venue, city, rowId) {
 function toggleRefreshMenu() {
   const menu = document.getElementById('refresh-menu');
   menu.style.display = menu.style.display === 'none' ? 'block' : 'none';
+  _fitArtistList();
 }
 
 function _doQuickRefresh(onDone) {
@@ -7221,8 +7978,13 @@ function fullRefresh() {
   document.getElementById('refresh-menu').style.display = 'none';
   _showToast('↻ Konzertdaten werden gesucht…');
 
-  const cities = (_cities.length ? _cities : ['Hamburg']);
-  const festivals = (_festivals.length ? _festivals : ['Rock im Park']).join(',');
+  // Ausgewählte Städte respektieren — wenn der Nutzer alle entfernt hat, wird KEINE Stadt gesucht
+  let cities = _cities;
+  let festivals = _festivals.join(',');
+  if (cities.length === 0 && _festivals.length === 0) {
+    cities = ['Hamburg'];
+    festivals = 'Rock im Park';
+  }
   const dateFrom = document.getElementById('dateFrom')?.value || '';
   const dateTo   = document.getElementById('dateTo')?.value   || '';
   saveSearchSettings();
@@ -7241,6 +8003,7 @@ function fullRefresh() {
   const es = _refreshEs;
   let sawSuccess = false;
   let alreadyRunning = false;
+  let lastErrorMessage = '';
   es.onmessage = (e) => {
     if (e.data === '__done__') {
       es.close();
@@ -7248,7 +8011,7 @@ function fullRefresh() {
       _searchRunning = false;
       _clearToastQueue();
       if (!sawSuccess && !alreadyRunning) {
-        _showToast('❌ Fehler bei Konzertsuche — Server-Log prüfen', '#e63946');
+        _showToast(lastErrorMessage || '❌ Fehler bei Konzertsuche — Server-Log prüfen', '#e63946');
         setTimeout(_hideToast, 6000);
       }
       return;
@@ -7280,7 +8043,10 @@ function fullRefresh() {
       const artist = _parseFestLine(line);
       if (artist) _addArtistToList(artist);
       _enqueueToast('🎪 ' + line.trim().replace(/^\+\s*/, ''));
-    } else if (line.includes('aktualisiert') && (line.includes('Fertig') || line.includes('concert_data'))) {
+    } else if (line.includes('❌') || line.includes('Fehler')) {
+      lastErrorMessage = line.trim();
+      _showToast(lastErrorMessage, '#e63946');
+    } else if (line.includes('aktualisiert') || (line.includes('Fertig') && line.includes('concert_data')) || line.includes('Konzertdaten aktualisiert')) {
       sawSuccess = true;
       _showToast('✅ Konzertdaten aktualisiert!', '#1db954');
       setTimeout(() => window.location.replace('/?refreshed=1'), 2500);
@@ -7559,13 +8325,19 @@ function _clearToastQueue() {
 
 function _addArtistToList(data) {
   const listEl = document.querySelector('.artist-list');
-  // Bereits vorhanden? → Element zurückgeben (zum Scrollen)
+  if (!listEl) return null;
+  // Bereits vorhanden? → Element zurückgeben (zum Scrollen & Aktivieren)
   const existingEl = Array.from(listEl.querySelectorAll('.artist-item'))
     .find(el => {
       const cb = el.querySelector('input[name="include_artists"]');
       return cb && cb.value.toLowerCase() === data.name.toLowerCase();
     });
-  if (existingEl) return existingEl;
+  if (existingEl) {
+    existingEl.style.display = '';
+    const cb = existingEl.querySelector('input[name="include_artists"]');
+    if (cb) cb.checked = true;
+    return existingEl;
+  }
 
   const dateStr = data.date
     ? `${data.date.slice(8,10)}.${data.date.slice(5,7)}.${data.date.slice(0,4)}`
@@ -7586,16 +8358,18 @@ function _addArtistToList(data) {
 
   const div = document.createElement('div');
   div.className = 'artist-item';
-  div.dataset.date      = data.date || '';
-  div.dataset.badgeType = badgeType;
+  div.dataset.date         = data.date || '';
+  div.dataset.badgeType    = badgeType;
+  div.dataset.defaultCity  = city || 'Hamburg';
+  div.dataset.hasData      = 'no';
   div.innerHTML = `
     <div class="artist-item-row" onclick="toggleSongsFromRow(event, this)">
       <input type="checkbox" name="include_artists" value="${nameEsc}" checked onclick="event.stopPropagation()">
       <div class="artist-info">
         <div class="artist-name">${nameEsc}</div>
-        <div class="artist-meta">${dateStr}${extra}${festival ? ' · 🎪 ' + festival : ''}</div>
+        <div class="artist-meta">${dateStr}${extra}${festival ? ' · 🎪 ' + festival : (data.venue ? ' · ' + data.venue : '')}</div>
       </div>
-      <button type="button" class="mix-tour-btn" title="Tour für Setlist wählen" onclick="event.stopPropagation(); openMixTourDD(event, this)">Tour ▾</button>
+      <button type="button" class="mix-tour-btn" title="Tour für Setlist wählen" onclick="event.stopPropagation(); openMixTourDD(event, this)">Set-Typ ▾</button>
       ${badge}
       <button type="button" onclick="event.stopPropagation(); removeArtist(this)" title="Künstler entfernen" style="background:none;border:none;color:#555;font-size:15px;cursor:pointer;padding:0 2px;flex-shrink:0;line-height:1;" onmouseover="this.style.color='#e63946'" onmouseout="this.style.color='#555'">✕</button>
     </div>
@@ -7615,9 +8389,48 @@ function _addArtistToList(data) {
         </div>
       </div>
     </div>`;
-  listEl.appendChild(div);
+  if (listEl.firstChild) listEl.insertBefore(div, listEl.firstChild);
+  else listEl.appendChild(div);
   updateStep3Label();
   return div;
+}
+
+function activateAndFocusArtist(el) {
+  if (!el) return;
+  el.style.display = '';
+  const cb = el.querySelector('input[name="include_artists"]');
+  if (cb) cb.checked = true;
+
+  setTimeout(() => {
+    el.scrollIntoView({behavior: 'smooth', block: 'center'});
+    el.style.transition = 'all 0.4s ease';
+    el.style.boxShadow = '0 0 16px #1db954';
+    el.style.borderColor = '#1db954';
+    el.style.background = '#0d2e1a';
+    setTimeout(() => {
+      el.style.boxShadow = '';
+      el.style.borderColor = '';
+      el.style.background = '';
+    }, 2500);
+  }, 100);
+
+  const songList = el.querySelector('.song-list');
+  if (songList) {
+    el.classList.add('songs-open');
+    songList.style.display = 'block';
+    refreshSongList(songList);
+    const rows = songList.querySelectorAll('.song-row').length;
+    const limit = parseInt(el.dataset.artistLimit) || getLimit();
+    if (rows < limit) {
+      if (typeof _autoSetTyp === 'function') {
+        _autoSetTyp(el, songList).then(() => {
+          fetchSongsForArtist(songList, limit - rows);
+        });
+      } else {
+        fetchSongsForArtist(songList, limit - rows);
+      }
+    }
+  }
 }
 
 function searchArtist() {
@@ -7659,9 +8472,15 @@ function searchArtist() {
     resultEl.style.color = '#1db954';
     const dateStr = `${data.date.slice(8,10)}.${data.date.slice(5,7)}.${data.date.slice(0,4)}`;
     const extra = data.extra_dates > 0 ? ` +${data.extra_dates} weitere` : '';
-    resultEl.textContent = `✅ Gefunden: ${data.name} — ${dateStr}${extra} · ${data.venue}`;
-    input.value = '';
-    _addArtistToList(data);
+    resultEl.innerHTML = `✅ Gefunden & hinzugefügt: <strong>${data.name}</strong> — ${dateStr}${extra} · ${data.venue}`;
+    if (input) input.value = data.name;
+    const dateInput = document.getElementById('artistDate');
+    const venueInput = document.getElementById('artistVenue');
+    if (dateInput) dateInput.value = data.date || '';
+    if (venueInput) venueInput.value = data.venue || '';
+
+    const el = _addArtistToList(data);
+    activateAndFocusArtist(el);
   })
   .catch(err => {
     resultEl.style.color = '#e63946';
@@ -7720,12 +8539,31 @@ function selectManualBadge(type) {
 }
 
 function addArtistManually() {
-  const name     = document.getElementById('artistSearch').value.trim();
-  const date     = document.getElementById('artistDate').value;
-  const venue    = document.getElementById('artistVenue').value.trim();
+  const nameInput = document.getElementById('artistSearch');
+  const name      = nameInput ? nameInput.value.trim() : '';
+  const dateInput = document.getElementById('artistDate');
+  let date        = dateInput ? dateInput.value : '';
+  const venue     = document.getElementById('artistVenue')?.value.trim() || '';
   const badgeType = _manualBadge || 'hh';
-  const extra    = document.getElementById('artistBadgeExtra').value.trim();
-  const resultEl = document.getElementById('artist-search-result');
+  const extra     = document.getElementById('artistBadgeExtra')?.value.trim() || '';
+  const resultEl  = document.getElementById('artist-search-result');
+
+  if (!name) {
+    resultEl.style.display = 'block';
+    resultEl.style.color = '#f4a261';
+    resultEl.textContent = '⚠ Bitte Künstlername angeben.';
+    nameInput?.focus();
+    return;
+  }
+
+  // Wenn kein Datum eingetragen ist, versuchen wir erst eine automatische Terminsuche!
+  if (!date && badgeType !== 'festival') {
+    resultEl.style.display = 'block';
+    resultEl.style.color = '#888';
+    resultEl.textContent = `⏳ Kein Datum angegeben — suche automatisch nach Terminen für "${name}"…`;
+    searchArtist();
+    return;
+  }
 
   let city = '', festival = '';
   if (badgeType === 'trip')     city     = extra || '';
@@ -7737,11 +8575,8 @@ function addArtistManually() {
   const start = (badgeType === 'festival') ? (document.getElementById('artistStart')?.value || '')      : '';
   const end   = (badgeType === 'festival') ? (document.getElementById('artistEnd')?.value || '')        : '';
 
-  if (!name || !date) {
-    resultEl.style.display = 'block';
-    resultEl.style.color = '#f4a261';
-    resultEl.textContent = '⚠ Bitte Künstlername und Datum angeben.';
-    return;
+  if (!date && badgeType === 'festival') {
+    date = '2026-06-05';
   }
 
   resultEl.style.display = 'block';
@@ -7761,24 +8596,11 @@ function addArtistManually() {
       return;
     }
     resultEl.style.color = '#1db954';
-    const dateStr = `${date.slice(8,10)}.${date.slice(5,7)}.${date.slice(0,4)}`;
+    const dateStr = date ? `${date.slice(8,10)}.${date.slice(5,7)}.${date.slice(0,4)}` : '';
     const label = festival ? `🎪 ${festival}` : city ? `🧳 ${city}` : 'HH';
-    resultEl.textContent = `✅ ${name} — ${dateStr} · ${venue || label}  [${label}]`;
-    // Nur Künstlername leeren — Datum/Venue/Badge bleiben für den nächsten Eintrag
-    document.getElementById('artistSearch').value = '';
-    const el = _addArtistToList({name, date, extra_dates: 0, festival, city});
-    setTimeout(() => {
-      if (el) {
-        const listEl2 = document.querySelector('.artist-list');
-        const elRect2   = el.getBoundingClientRect();
-        const listRect2 = listEl2.getBoundingClientRect();
-        listEl2.scrollTop = listEl2.scrollTop + (elRect2.top - listRect2.top) - listEl2.clientHeight / 2 + el.clientHeight / 2;
-        listEl2.scrollIntoView({behavior: 'smooth', block: 'nearest'});
-        el.style.transition = 'background 0.5s';
-        el.style.background = '#0d2e1a';
-        setTimeout(() => { el.style.background = ''; }, 2000);
-      }
-    }, 100);
+    resultEl.innerHTML = `✅ ${name} — ${dateStr} · ${venue || label} [${label}]`;
+    const el = _addArtistToList({name, date, venue, extra_dates: 0, festival, city});
+    activateAndFocusArtist(el);
   })
   .catch(err => {
     resultEl.style.color = '#e63946';
@@ -7860,20 +8682,140 @@ function _snapArtistFrom(item) {
   return (typeof _abendArtist !== 'undefined' && _abendArtist) ? _abendArtist : '';
 }
 
+function _generateSnapshotDefaultName(item, artist) {
+  let venue = '', city = '', date = '', festival = '', stage = '', day = '', start = '', end = '';
+
+  if (item && item.dataset) {
+    date = item.dataset.date || '';
+    venue = item.dataset.venue || '';
+    city = item.dataset.city || item.dataset.defaultCity || '';
+    festival = item.dataset.festival || '';
+    stage = item.dataset.stage || '';
+    day = item.dataset.day || '';
+    start = item.dataset.start || '';
+    end = item.dataset.end || '';
+
+    // Falls Venue/Date noch nicht auf dataset, aus artist-meta auslesen
+    if (!venue) {
+      const metaEl = item.querySelector('.artist-meta');
+      if (metaEl) {
+        const txt = metaEl.textContent || '';
+        const parts = txt.split('·').map(s => s.trim());
+        for (const p of parts) {
+          if (p.includes('🎪')) festival = p.replace('🎪', '').trim();
+          else if (!date && p.match(/\d{2}\.\d{2}\.\d{4}/)) {
+            const m = p.match(/(\d{2})\.(\d{2})\.(\d{4})/);
+            if (m) date = `${m[3]}-${m[2]}-${m[1]}`;
+          } else if (!p.match(/\d{2}\.\d{2}\.\d{4}/) && !p.startsWith('+')) {
+            venue = p;
+          }
+        }
+      }
+    }
+  }
+
+  // Abend-Tab Fallback
+  if (!date && typeof _abendDate !== 'undefined' && _abendDate) date = _abendDate;
+  if (!venue && typeof _abendVenue !== 'undefined' && _abendVenue) venue = _abendVenue;
+  if (!city && typeof _abendCity !== 'undefined' && _abendCity) city = _abendCity;
+  if (!festival && typeof _abendFestival !== 'undefined' && _abendFestival) festival = _abendFestival;
+  if (!stage && typeof _abendStage !== 'undefined' && _abendStage) stage = _abendStage;
+  if (!day && typeof _abendDay !== 'undefined' && _abendDay) day = _abendDay;
+
+  let dateDE = '';
+  if (date && date.length >= 10) {
+    dateDE = `${date.slice(8,10)}.${date.slice(5,7)}.${date.slice(0,4)}`;
+  } else if (date) {
+    dateDE = date;
+  }
+
+  let defaultName = '';
+  if (festival) {
+    const loc = city ? `${festival}, ${city}` : festival;
+    const parts = [artist + ' — ' + loc];
+    if (dateDE) parts.push(dateDE);
+    if (stage) parts.push(stage);
+    defaultName = parts.join(' · ');
+  } else if (venue || dateDE) {
+    let place = venue || '';
+    if (city && city !== venue && !venue.toLowerCase().includes(city.toLowerCase())) {
+      place = place ? `${place}, ${city}` : city;
+    }
+    const parts = [artist + (place ? ' — ' + place : '')];
+    if (dateDE) parts.push(dateDE);
+    defaultName = parts.join(' · ');
+  } else {
+    const today = new Date();
+    const dd = String(today.getDate()).padStart(2, '0');
+    const mm = String(today.getMonth() + 1).padStart(2, '0');
+    const yyyy = today.getFullYear();
+    defaultName = `${artist} — Setlist · ${dd}.${mm}.${yyyy}`;
+  }
+
+  return {
+    defaultName,
+    meta: { venue, city, date, festival, stage, day, start, end }
+  };
+}
+
 async function saveSnapshotForArtist(item) {
   const artist = _snapArtistFrom(item);
   if (!artist) { _showQuickToast('❌ Kein Künstler erkannt'); return; }
-  const name = prompt(`Name für den Schnappschuss von „${artist}"?`);
+  const { defaultName, meta } = _generateSnapshotDefaultName(item, artist);
+  const name = prompt(`Name für den Schnappschuss von „${artist}"?`, defaultName);
   if (name === null || !name.trim()) return;  // abgebrochen / leer
   try {
     const r = await fetch('/snapshots/create', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({artist, name: name.trim()}),
+      body: JSON.stringify({artist, name: name.trim(), ...meta}),
     });
     const d = await r.json();
-    if (d.ok) _showQuickToast(`💾 Schnappschuss „${name.trim()}" gesichert`);
-    else _showQuickToast(`❌ ${d.error || 'Fehler'}`);
+    if (d.ok) {
+      _showQuickToast(`💾 Schnappschuss „${name.trim()}" gesichert`);
+      if (typeof loadAllSnapshotsView === 'function') loadAllSnapshotsView();
+    } else {
+      _showQuickToast(`❌ ${d.error || 'Fehler'}`);
+    }
   } catch (e) { _showQuickToast('❌ Speichern fehlgeschlagen'); }
+}
+
+async function exportSnapshotToSpotify(id, btn) {
+  if (btn) {
+    btn.disabled = true;
+    btn.dataset.origText = btn.textContent;
+    btn.textContent = '⏳ Erstelle…';
+  }
+  try {
+    const r = await fetch('/snapshots/export_playlist', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({id}),
+    });
+    const d = await r.json();
+    if (d.ok) {
+      _showQuickToast(`🎵 Playlist „${d.name}" (${d.tracks_count} Tracks) in Spotify angelegt!`);
+      if (btn) {
+        btn.textContent = '✓ In Spotify';
+        btn.style.color = '#1db954';
+        setTimeout(() => {
+          btn.disabled = false;
+          btn.textContent = btn.dataset.origText || '🎵 Playlist';
+        }, 3000);
+      }
+    } else {
+      _showQuickToast(`❌ ${d.error || 'Fehler beim Erstellen'}`);
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = btn.dataset.origText || '🎵 Playlist';
+      }
+    }
+  } catch(e) {
+    _showQuickToast('❌ Playlist-Erstellung fehlgeschlagen');
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = btn.dataset.origText || '🎵 Playlist';
+    }
+  }
 }
 
 async function loadSnapshotPanel(btn) {
@@ -7884,9 +8826,6 @@ async function loadSnapshotPanel(btn) {
   if (!artist) artist = (typeof _abendArtist !== 'undefined' && _abendArtist) ? _abendArtist : '';
   if (!artist) { _showQuickToast('❌ Kein Künstler erkannt'); return; }
 
-  // Panel direkt UNTER die Button-Kopfzeile setzen. Block-Container: .song-list im
-  // Mix-Tab (.artist-item ist flex!), .card im Abend-Tab — so bleibt es im Sichtbereich
-  // statt per appendChild ans Karten-Ende zu rutschen.
   const container = btn.closest('.song-list') || btn.closest('.card');
   if (!container) return;
   let anchor = btn;
@@ -7902,19 +8841,33 @@ async function loadSnapshotPanel(btn) {
 
   panel.innerHTML = '<div style="font-size:12px;opacity:.7;padding:6px 0;">Lade…</div>';
   try {
-    const r = await fetch(`/snapshots/list?artist=${encodeURIComponent(artist)}`);
+    const r = await fetch(`/snapshots/list?artist=${encodeURIComponent(artist)}&enriched=1`);
     const d = await r.json();
     const snaps = d.snapshots || [];
     if (!snaps.length) { panel.innerHTML = '<div style="font-size:12px;opacity:.7;padding:6px 0;">Noch keine Schnappschüsse.</div>'; return; }
-    panel.innerHTML = snaps.map(s =>
-      `<div class="snapshot-row" data-id="${s.id}">
-         <span class="snapshot-name">${s.name.replace(/</g, '&lt;')}</span>
-         <span class="snapshot-date">${(s.created_at || '').replace('T', ' ')}</span>
-         <button type="button" onclick="restoreSnapshot(${s.id}, '${artist.replace(/'/g, "\\'")}')">↩︎ Wiederherstellen</button>
-         <button type="button" onclick="renameSnapshot(${s.id}, this)">✏️</button>
-         <button type="button" onclick="deleteSnapshot(${s.id}, this)">🗑️</button>
-       </div>`
-    ).join('');
+    panel.innerHTML = snaps.map(s => {
+      const metaTags = [];
+      if (s.festival) metaTags.push(`<span style="color:#e63946;">🎪 ${s.festival}</span>`);
+      if (s.stage) metaTags.push(`<span style="color:#c77dff;">🎤 ${s.stage}</span>`);
+      if (s.venue) metaTags.push(`<span style="color:#888;">📍 ${s.venue}</span>`);
+      if (s.date && s.date.length >= 10) metaTags.push(`<span style="color:#a8dadc;">📅 ${s.date.slice(8,10)}.${s.date.slice(5,7)}.${s.date.slice(0,4)}</span>`);
+      if (s.songs_count) metaTags.push(`<span style="color:#1db954;">🎵 ${s.songs_count} Songs</span>`);
+      const metaLine = metaTags.length ? `<div style="font-size:11px;margin-top:2px;display:flex;gap:6px;flex-wrap:wrap;">${metaTags.join('')}</div>` : '';
+
+      return `<div class="snapshot-row" data-id="${s.id}" style="padding:6px 0;border-bottom:1px solid #222;">
+         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+           <span class="snapshot-name" style="font-weight:600;color:#fff;">${s.name.replace(/</g, '&lt;')}</span>
+           <span class="snapshot-date" style="font-size:10px;color:#666;flex-shrink:0;">${(s.created_at || '').replace('T', ' ')}</span>
+         </div>
+         ${metaLine}
+         <div style="display:flex;gap:6px;margin-top:5px;align-items:center;flex-wrap:wrap;">
+           <button type="button" onclick="restoreSnapshot(${s.id}, '${artist.replace(/'/g, "\'")}')" style="background:#1a2535;color:#90caf9;border:1px solid #1565c044;border-radius:6px;padding:3px 8px;font-size:11px;cursor:pointer;">↩︎ Wiederherstellen</button>
+           <button type="button" onclick="exportSnapshotToSpotify(${s.id}, this)" style="background:#0d2e1a;color:#1db954;border:1px solid #1db95444;border-radius:6px;padding:3px 8px;font-size:11px;cursor:pointer;" title="Als eigenständige Playlist in Spotify anlegen">🎵 Playlist erstellen</button>
+           <button type="button" onclick="renameSnapshot(${s.id}, this)" style="background:none;border:1px solid #333;color:#aaa;border-radius:6px;padding:3px 6px;font-size:11px;cursor:pointer;" title="Umbenennen">✏️</button>
+           <button type="button" onclick="deleteSnapshot(${s.id}, this)" style="background:none;border:1px solid #333;color:#e63946;border-radius:6px;padding:3px 6px;font-size:11px;cursor:pointer;" title="Löschen">🗑️</button>
+         </div>
+       </div>`;
+    }).join('');
   } catch (e) { panel.innerHTML = '<div style="font-size:12px;color:#f9a825;">Fehler beim Laden.</div>'; }
 }
 
@@ -7966,6 +8919,136 @@ async function deleteSnapshot(id, btn) {
   else _showQuickToast('❌ Löschen fehlgeschlagen');
 }
 
+async function loadAllSnapshotsView() {
+  const container = document.getElementById('all-snapshots-list');
+  if (!container) return;
+  container.innerHTML = '<div style="font-size:12px;color:#888;padding:8px 0;">⏳ Lade Schnappschüsse…</div>';
+  try {
+    const r = await fetch('/snapshots/list?all=1');
+    const d = await r.json();
+    const snaps = d.snapshots || [];
+    if (!snaps.length) {
+      container.innerHTML = '<div style="font-size:12px;color:#666;padding:12px 0;text-align:center;">Noch keine Schnappschüsse gespeichert.<br><span style="font-size:11px;color:#555;">Klicke bei einer Band auf „💾 Schnappschuss“, um eine Setlist dauerhaft zu sichern.</span></div>';
+      return;
+    }
+    container.innerHTML = snaps.map(s => {
+      const metaTags = [];
+      if (s.artist) metaTags.push(`<span style="font-weight:700;color:#1db954;">🎸 ${s.artist}</span>`);
+      if (s.festival) metaTags.push(`<span style="color:#e63946;">🎪 ${s.festival}</span>`);
+      if (s.stage) metaTags.push(`<span style="color:#c77dff;">🎤 ${s.stage}</span>`);
+      if (s.venue) metaTags.push(`<span style="color:#888;">📍 ${s.venue}</span>`);
+      if (s.date && s.date.length >= 10) metaTags.push(`<span style="color:#a8dadc;">📅 ${s.date.slice(8,10)}.${s.date.slice(5,7)}.${s.date.slice(0,4)}</span>`);
+      if (s.songs_count) metaTags.push(`<span style="color:#f9c74f;">🎵 ${s.songs_count} Songs</span>`);
+      const metaLine = metaTags.length ? `<div style="font-size:11px;margin:4px 0 6px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">${metaTags.join('')}</div>` : '';
+
+      return `<div class="card snapshot-all-item" style="padding:10px 14px;background:#141414;border:1px solid #282828;border-radius:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <div style="font-size:13px;font-weight:700;color:#fff;">${s.name.replace(/</g, '&lt;')}</div>
+          <div style="font-size:11px;color:#666;flex-shrink:0;">${(s.created_at || '').replace('T', ' ')}</div>
+        </div>
+        ${metaLine}
+        <div style="display:flex;gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap;">
+          <button type="button" onclick="exportSnapshotToSpotify(${s.id}, this)"
+                  style="background:#0d2e1a;color:#1db954;border:1px solid #1db95455;border-radius:6px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer;">
+            🎵 Als Spotify-Playlist erstellen
+          </button>
+          <button type="button" onclick="restoreSnapshot(${s.id}, '${(s.artist || '').replace(/'/g, "\'")}')"
+                  style="background:#1a2535;color:#90caf9;border:1px solid #1565c044;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;">
+            🌙 Im Abend-Tab öffnen
+          </button>
+          <button type="button" onclick="renameSnapshot(${s.id}, this)"
+                  style="background:none;border:1px solid #333;color:#aaa;border-radius:6px;padding:5px 8px;font-size:12px;cursor:pointer;" title="Umbenennen">
+            ✏️
+          </button>
+          <button type="button" onclick="deleteSnapshot(${s.id}, this)"
+                  style="background:none;border:1px solid #333;color:#e63946;border-radius:6px;padding:5px 8px;font-size:12px;cursor:pointer;" title="Löschen">
+            🗑️
+          </button>
+        </div>
+      </div>`;
+    }).join('');
+  } catch(e) {
+    container.innerHTML = '<div style="font-size:12px;color:#f4a261;padding:8px 0;">Fehler beim Laden der Schnappschüsse.</div>';
+  }
+}
+
+// Wenn Tab 3 aktiviert wird, Schnappschüsse laden
+document.querySelectorAll('input[name="tab"]').forEach(radio => {
+  radio.addEventListener('change', () => {
+    if (radio.id === 'r-playlists') {
+      setTimeout(loadAllSnapshotsView, 100);
+    }
+  });
+});
+if (document.getElementById('r-playlists')?.checked) {
+  setTimeout(loadAllSnapshotsView, 200);
+}
+
+async function loadAllSnapshotsView() {
+  const container = document.getElementById('all-snapshots-list');
+  if (!container) return;
+  container.innerHTML = '<div style="font-size:12px;color:#888;padding:8px 0;">⏳ Lade Schnappschüsse…</div>';
+  try {
+    const r = await fetch('/snapshots/list?all=1');
+    const d = await r.json();
+    const snaps = d.snapshots || [];
+    if (!snaps.length) {
+      container.innerHTML = '<div style="font-size:12px;color:#666;padding:12px 0;text-align:center;">Noch keine Schnappschüsse gespeichert.<br><span style="font-size:11px;color:#555;">Klicke bei einer Band auf „💾 Schnappschuss“, um eine Setlist dauerhaft zu sichern.</span></div>';
+      return;
+    }
+    container.innerHTML = snaps.map(s => {
+      const metaTags = [];
+      if (s.artist) metaTags.push(`<span style="font-weight:700;color:#1db954;">🎸 ${s.artist}</span>`);
+      if (s.festival) metaTags.push(`<span style="color:#e63946;">🎪 ${s.festival}</span>`);
+      if (s.stage) metaTags.push(`<span style="color:#c77dff;">🎤 ${s.stage}</span>`);
+      if (s.venue) metaTags.push(`<span style="color:#888;">📍 ${s.venue}</span>`);
+      if (s.date && s.date.length >= 10) metaTags.push(`<span style="color:#a8dadc;">📅 ${s.date.slice(8,10)}.${s.date.slice(5,7)}.${s.date.slice(0,4)}</span>`);
+      if (s.songs_count) metaTags.push(`<span style="color:#f9c74f;">🎵 ${s.songs_count} Songs</span>`);
+      const metaLine = metaTags.length ? `<div style="font-size:11px;margin:4px 0 6px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">${metaTags.join('')}</div>` : '';
+
+      return `<div class="card snapshot-all-item" style="padding:10px 14px;background:#141414;border:1px solid #282828;border-radius:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <div style="font-size:13px;font-weight:700;color:#fff;">${s.name.replace(/</g, '&lt;')}</div>
+          <div style="font-size:11px;color:#666;flex-shrink:0;">${(s.created_at || '').replace('T', ' ')}</div>
+        </div>
+        ${metaLine}
+        <div style="display:flex;gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap;">
+          <button type="button" onclick="exportSnapshotToSpotify(${s.id}, this)"
+                  style="background:#0d2e1a;color:#1db954;border:1px solid #1db95455;border-radius:6px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer;">
+            🎵 Als Spotify-Playlist erstellen
+          </button>
+          <button type="button" onclick="restoreSnapshot(${s.id}, '${(s.artist || '').replace(/'/g, "\'")}')"
+                  style="background:#1a2535;color:#90caf9;border:1px solid #1565c044;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;">
+            🌙 Im Abend-Tab öffnen
+          </button>
+          <button type="button" onclick="renameSnapshot(${s.id}, this)"
+                  style="background:none;border:1px solid #333;color:#aaa;border-radius:6px;padding:5px 8px;font-size:12px;cursor:pointer;" title="Umbenennen">
+            ✏️
+          </button>
+          <button type="button" onclick="deleteSnapshot(${s.id}, this)"
+                  style="background:none;border:1px solid #333;color:#e63946;border-radius:6px;padding:5px 8px;font-size:12px;cursor:pointer;" title="Löschen">
+            🗑️
+          </button>
+        </div>
+      </div>`;
+    }).join('');
+  } catch(e) {
+    container.innerHTML = '<div style="font-size:12px;color:#f4a261;padding:8px 0;">Fehler beim Laden der Schnappschüsse.</div>';
+  }
+}
+
+// Wenn Tab 3 aktiviert wird, Schnappschüsse laden
+document.querySelectorAll('input[name="tab"]').forEach(radio => {
+  radio.addEventListener('change', () => {
+    if (radio.id === 'r-playlists') {
+      setTimeout(loadAllSnapshotsView, 100);
+    }
+  });
+});
+if (document.getElementById('r-playlists')?.checked) {
+  setTimeout(loadAllSnapshotsView, 200);
+}
+
 // ── Vergleichsansicht beim Neuladen (Behalten / Übernehmen) ─────────────────
 function showSetlistDiff(item, artist, oldTitles, newTitles) {
   const oldSet = new Set(oldTitles), newSet = new Set(newTitles);
@@ -7981,10 +9064,19 @@ function showSetlistDiff(item, artist, oldTitles, newTitles) {
   overlay.className = 'setlist-diff-overlay';
   overlay.innerHTML =
     `<div class="setlist-diff-box">
-       <h3>🔄 Änderungen für „${artist.replace(/</g,'&lt;')}"</h3>
+       <div class="setlist-diff-header">
+         <h3>🔄 Änderungen für „${artist.replace(/</g,'&lt;')}"</h3>
+         <button type="button" class="diff-close" title="Schließen (ESC)">✕</button>
+       </div>
        <div class="diff-cols">
-         <div><strong>✨ Neu (${added.length})</strong><ul>${added.map(t => `<li>${t.replace(/</g,'&lt;')}</li>`).join('') || '<li><em>—</em></li>'}</ul></div>
-         <div><strong>✕ Weggefallen (${removed.length})</strong><ul>${removed.map(t => `<li>${t.replace(/</g,'&lt;')}</li>`).join('') || '<li><em>—</em></li>'}</ul></div>
+         <div>
+           <strong style="color:#4ade80;">✨ Neu (${added.length})</strong>
+           <ul>${added.map(t => `<li>${t.replace(/</g,'&lt;')}</li>`).join('') || '<li><em>—</em></li>'}</ul>
+         </div>
+         <div>
+           <strong style="color:#f87171;">✕ Weggefallen (${removed.length})</strong>
+           <ul>${removed.map(t => `<li>${t.replace(/</g,'&lt;')}</li>`).join('') || '<li><em>—</em></li>'}</ul>
+         </div>
        </div>
        <div class="diff-actions">
          <button type="button" class="diff-keep">Behalten (alte Liste)</button>
@@ -7993,9 +9085,27 @@ function showSetlistDiff(item, artist, oldTitles, newTitles) {
      </div>`;
   document.body.appendChild(overlay);
 
-  overlay.querySelector('.diff-keep').onclick = () => { overlay.remove(); _showQuickToast('Alte Liste behalten'); };
-  overlay.querySelector('.diff-apply').onclick = async () => {
+  const cleanup = () => {
     overlay.remove();
+    document.removeEventListener('keydown', onKey);
+  };
+
+  const onKey = (e) => {
+    if (e.key === 'Escape') cleanup();
+  };
+  document.addEventListener('keydown', onKey);
+
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) cleanup();
+  });
+
+  overlay.querySelector('.diff-close').onclick = cleanup;
+  overlay.querySelector('.diff-keep').onclick = () => {
+    cleanup();
+    _showQuickToast('Alte Liste behalten');
+  };
+  overlay.querySelector('.diff-apply').onclick = async () => {
+    cleanup();
     await applyFreshSetlist(item, artist, oldTitles);
   };
 }
@@ -8009,13 +9119,15 @@ async function applyFreshSetlist(item, artist, oldTitles) {
   } catch (_) {}
 
   if (!saved) {
-    const name = prompt('Die aktuelle Liste ist noch nicht gesichert.\nName für einen Schnappschuss (leer/Abbrechen = Verwerfen):');
-    if (name && name.trim()) {
+    const now = new Date();
+    const dStr = now.toLocaleDateString('de-DE');
+    const tStr = now.toLocaleTimeString('de-DE', {hour: '2-digit', minute: '2-digit'});
+    try {
       await fetch('/snapshots/create', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({artist, name: name.trim()}),
+        body: JSON.stringify({artist, name: `Auto-Sicherung (${dStr} ${tStr})`, titles: oldTitles}),
       });
-    }
+    } catch (_) {}
   }
 
   // Neue Liste ins DOM rendern: sichtbare Liste leeren + frisch laden.
@@ -8025,23 +9137,9 @@ async function applyFreshSetlist(item, artist, oldTitles) {
   listEl.dataset.lastFetchCount = '';
   listEl.dataset.excluded       = '[]';
   const perLimit = parseInt(item.dataset.artistLimit) || _calcActLimit(item) || getLimit();
-  
-  const freshData = window['_freshData_' + artist];
-  if (freshData) {
-    const origFetch = window.fetch;
-    window.fetch = async (url, opts) => {
-      if (url === '/more_songs') return { json: async () => freshData };
-      return origFetch(url, opts);
-    };
-    try {
-      await fetchSongsForArtist(listEl, Math.max(perLimit, freshData.songs ? freshData.songs.length : 0), true);
-    } finally {
-      window.fetch = origFetch;
-      delete window['_freshData_' + artist];
-    }
-  } else {
-    await fetchSongsForArtist(listEl, perLimit, true);
-  }
+
+  delete window['_freshData_' + artist];
+  await fetchSongsForArtist(listEl, perLimit, true);
   
   saveSetlistForArtist(listEl, { onError: (msg) => _showQuickToast(`❌ Speichern fehlgeschlagen: ${msg}`) });
   _showQuickToast('✅ Neue Liste übernommen und gespeichert');
