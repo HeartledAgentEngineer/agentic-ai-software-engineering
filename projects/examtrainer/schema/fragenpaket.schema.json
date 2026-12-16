@@ -1,0 +1,301 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.examtrainer/schema/fragenpaket.schema.json",
+  "title": "ExamTrainer Fragenpaket",
+  "description": "Validiertes JSON-Format für KI-erstellte Übungsfragen (AI-103, AI-200, AI-300) inklusive Herkunfts-, Quellen- und Prüfstand-Metadaten.",
+  "type": "object",
+  "required": ["schemaVersion", "paketId", "pruefung", "erstelltAm", "fragen"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "paketId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{2,63}$"
+    },
+    "titel": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 160
+    },
+    "pruefung": {
+      "type": "string",
+      "enum": ["AI-103", "AI-200", "AI-300"]
+    },
+    "erstelltAm": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "bereiche": {
+      "type": "array",
+      "description": "Optionale Liste der offiziellen Study-Guide-Bereiche und Gewichte für dieses Zertifizierungsprofil.",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "gewicht"],
+        "properties": {
+          "id": { "type": "string", "minLength": 2 },
+          "name": { "type": "string", "minLength": 3 },
+          "gewicht": { "type": "string", "minLength": 2 }
+        }
+      }
+    },
+    "fallstudien": {
+      "type": "array",
+      "description": "Optionale Fallstudien-Kontexte, auf die Fragen über fallstudieId verweisen.",
+      "items": {
+        "type": "object",
+        "required": ["id", "titel", "uebersicht", "umgebung", "anforderungen"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{2,63}$" },
+          "titel": { "$ref": "#/$defs/bilingualText" },
+          "uebersicht": { "$ref": "#/$defs/bilingualText" },
+          "umgebung": { "$ref": "#/$defs/bilingualText" },
+          "anforderungen": { "$ref": "#/$defs/bilingualText" }
+        }
+      }
+    },
+    "fragen": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/frage" }
+    }
+  },
+  "$defs": {
+    "bilingualText": {
+      "type": "object",
+      "required": ["de", "en"],
+      "properties": {
+        "de": { "type": "string", "minLength": 1 },
+        "en": { "type": "string", "minLength": 1 }
+      }
+    },
+    "quelle": {
+      "type": "object",
+      "required": ["titel", "url", "abgerufenAm"],
+      "properties": {
+        "titel": { "type": "string", "minLength": 3 },
+        "url": {
+          "type": "string",
+          "pattern": "^https://(learn\\.microsoft\\.com|docs\\.microsoft\\.com|azure\\.microsoft\\.com)/"
+        },
+        "abgerufenAm": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        }
+      }
+    },
+    "pruefstand": {
+      "type": "object",
+      "required": ["status", "herkunft", "erstellerModell", "prueferModell", "prueferFamilie", "geprueftAm"],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["freigegeben", "in_pruefung", "gesperrt"]
+        },
+        "herkunft": {
+          "type": "string",
+          "enum": ["ki-erstellt", "eigenformulierung"],
+          "description": "ki-erstellt = mit KI aus Lernmaterial erstellt, keine echten Prüfungsfragen; eigenformulierung = Altwert, gleichbedeutend"
+        },
+        "erstellerModell": { "type": "string", "minLength": 2 },
+        "prueferModell": { "type": "string", "minLength": 2 },
+        "prueferFamilie": { "type": "string", "minLength": 2 },
+        "geprueftAm": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "befund": { "type": "string" }
+      }
+    },
+    "frage": {
+      "type": "object",
+      "required": [
+        "id",
+        "pruefung",
+        "bereich",
+        "teilziel",
+        "kompetenz",
+        "schwierigkeit",
+        "form",
+        "text",
+        "frage",
+        "merksatz",
+        "quellen",
+        "pruefstand"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+-[a-z0-9-]+-[0-9]{3,5}$"
+        },
+        "pruefung": {
+          "type": "string",
+          "enum": ["AI-103", "AI-200", "AI-300"]
+        },
+        "bereich": { "type": "string", "minLength": 3 },
+        "teilziel": { "type": "string", "minLength": 3 },
+        "kompetenz": { "type": "string", "minLength": 3 },
+        "schwierigkeit": {
+          "type": "string",
+          "enum": ["leicht", "mittel", "schwer"]
+        },
+        "form": {
+          "type": "string",
+          "enum": [
+            "einzel",
+            "mehrfach",
+            "raster",
+            "serie",
+            "dropdown",
+            "zuordnung",
+            "reihenfolge",
+            "fallstudie"
+          ]
+        },
+        "fehlermuster": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "halbe_treffer",
+              "signalwort",
+              "reihenfolge_syntax",
+              "parameterwissen",
+              "architektur_grenzen"
+            ]
+          }
+        },
+        "fallstudieId": { "type": "string" },
+        "serieId": { "type": "string" },
+        "seriePosition": { "type": "integer", "minimum": 1 },
+        "serieGesamt": { "type": "integer", "minimum": 1 },
+        "auswahlAnzahl": { "type": "integer", "minimum": 2 },
+        "text": { "$ref": "#/$defs/bilingualText" },
+        "frage": { "$ref": "#/$defs/bilingualText" },
+        "hinweis": { "$ref": "#/$defs/bilingualText" },
+        "signalwoerter": {
+          "type": "object",
+          "properties": {
+            "de": { "type": "array", "items": { "type": "string" } },
+            "en": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "anforderungen": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["anforderung", "loesung"],
+            "properties": {
+              "anforderung": { "$ref": "#/$defs/bilingualText" },
+              "loesung": { "$ref": "#/$defs/bilingualText" }
+            }
+          }
+        },
+        "optionen": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["key", "de", "en", "richtig", "erklaerung"],
+            "properties": {
+              "key": { "type": "string", "minLength": 1 },
+              "de": { "type": "string", "minLength": 1 },
+              "en": { "type": "string", "minLength": 1 },
+              "richtig": { "type": "boolean" },
+              "erklaerung": { "$ref": "#/$defs/bilingualText" }
+            }
+          }
+        },
+        "aussagen": {
+          "type": "array",
+          "description": "Für form='raster' (Ja/Nein-Matrix).",
+          "items": {
+            "type": "object",
+            "required": ["id", "de", "en", "richtig", "erklaerung"],
+            "properties": {
+              "id": { "type": "string" },
+              "de": { "type": "string" },
+              "en": { "type": "string" },
+              "richtig": { "type": "boolean" },
+              "erklaerung": { "$ref": "#/$defs/bilingualText" }
+            }
+          }
+        },
+        "codeVorlage": {
+          "type": "string",
+          "description": "Für form='dropdown': Code- oder Konfigurationszeilen mit Platzhaltern {{0}}, {{1}} ..."
+        },
+        "luecken": {
+          "type": "array",
+          "description": "Für form='dropdown': Optionen, korrekter Wert und Erklärung je Lücke.",
+          "items": {
+            "type": "object",
+            "required": ["id", "label", "optionen", "richtig", "erklaerung"],
+            "properties": {
+              "id": { "type": "string" },
+              "label": { "$ref": "#/$defs/bilingualText" },
+              "optionen": { "type": "array", "minItems": 2, "items": { "type": "string" } },
+              "richtig": { "type": "string" },
+              "erklaerung": { "$ref": "#/$defs/bilingualText" }
+            }
+          }
+        },
+        "zuordnungQuellen": {
+          "type": "array",
+          "description": "Für form='zuordnung': linke Elemente (z. B. Dienste).",
+          "items": {
+            "type": "object",
+            "required": ["id", "de", "en"],
+            "properties": {
+              "id": { "type": "string" },
+              "de": { "type": "string" },
+              "en": { "type": "string" }
+            }
+          }
+        },
+        "zuordnungZiele": {
+          "type": "array",
+          "description": "Für form='zuordnung': Ziel-Slots mit erwarteter Quellen-ID und Erklärung.",
+          "items": {
+            "type": "object",
+            "required": ["id", "de", "en", "richtigQuelleId", "erklaerung"],
+            "properties": {
+              "id": { "type": "string" },
+              "de": { "type": "string" },
+              "en": { "type": "string" },
+              "richtigQuelleId": { "type": "string" },
+              "erklaerung": { "$ref": "#/$defs/bilingualText" }
+            }
+          }
+        },
+        "schritte": {
+          "type": "array",
+          "description": "Für form='reihenfolge': Schritte in korrekter Reihenfolge (App mischt deterministisch für die Anzeige).",
+          "items": {
+            "type": "object",
+            "required": ["id", "de", "en", "erklaerung"],
+            "properties": {
+              "id": { "type": "string" },
+              "de": { "type": "string" },
+              "en": { "type": "string" },
+              "erklaerung": { "$ref": "#/$defs/bilingualText" }
+            }
+          }
+        },
+        "trainerKernpunkte": {
+          "type": "array",
+          "description": "Stichpunkte für die Selbstprüfung in der Trainer-Stufe.",
+          "items": { "$ref": "#/$defs/bilingualText" }
+        },
+        "merksatz": { "$ref": "#/$defs/bilingualText" },
+        "quellen": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/quelle" }
+        },
+        "pruefstand": { "$ref": "#/$defs/pruefstand" }
+      }
+    }
+  }
+}

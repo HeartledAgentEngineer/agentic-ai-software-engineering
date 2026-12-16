@@ -20,5 +20,6 @@ updates:
     directories:
       - /projects/document-automation
       - /projects/elevator-digital-twin/ads_bridge
+      - /projects/examtrainer
     schedule:
       interval: monthly
