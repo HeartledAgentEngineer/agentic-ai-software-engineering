@@ -5,7 +5,7 @@ import os
 import time
 from pathlib import Path
 
-_CACHE_FILE = Path(__file__).resolve().parent.parent / ".track_cache.json"
+_CACHE_FILE = Path(__file__).parent / ".track_cache.json"
 
 
 def _load_cache() -> dict:
@@ -188,7 +188,7 @@ class SpotifyClient:
             result = self.sp.artist_albums(
                 artist_id,
                 album_type="album,single",
-                limit=20,
+                limit=10,
             )
             albums = result.get("items", [])
         except Exception as e:
@@ -215,6 +215,10 @@ class SpotifyClient:
             cache[artist_id] = tracks
             _save_cache(cache)
         return tracks
+
+    def get_recent_tracks(self, artist_id: str) -> list[dict]:
+        """Public accessor for the artist's recent album/single tracks."""
+        return self._tracks_via_albums(artist_id)
 
     # ------------------------------------------------------------------ #
     # Playlist                                                             #

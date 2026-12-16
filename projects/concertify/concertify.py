@@ -1,7 +1,7 @@
 """
 Concertify — Web UI
 ====================
-Run:  python app.py
+Run:  python concertify.py
 Open: http://localhost:5000  (or on phone: http://<your-IP>:5000)
 """
 
@@ -27,12 +27,26 @@ app.config["TEMPLATES_AUTO_RELOAD"] = True
 # services/ → routes/). Laufen parallel zu den alten Routen unten.
 # URL-Prefix: /api/v2/... — alte Routen bleiben unveraendert.
 from routes import imports_bp, playlists_bp, songs_bp  # noqa: E402
+from routes.snapshots import create_snapshots_bp  # noqa: E402
 app.register_blueprint(songs_bp)
 app.register_blueprint(playlists_bp)
 app.register_blueprint(imports_bp)
+app.register_blueprint(create_snapshots_bp(
+    get_service=lambda: _snapshot_service(),
+    load_data=lambda: _load_concert_data(),
+    save_data=lambda data: _save_concert_data(data),
+    get_env=lambda: dotenv_values(BASE_DIR / ".env"),
+    spotify_get_json=lambda *args, **kwargs: _spotify_get_json(*args, **kwargs),
+    resolve_uris_via_discography=lambda *args, **kwargs: _resolve_uris_via_discography(*args, **kwargs),
+))
 
 from services.support_order_service import reorder_support_acts as _reorder_support_acts  # noqa: E402
 from services.song_state_service import toggle_song_excluded as _toggle_song_excluded, reorder_songs as _reorder_songs  # noqa: E402
+from domain.show_elements import is_show_element  # noqa: E402
+
+@app.template_filter("real_songs")
+def real_songs(titles):
+    return [title for title in titles if not is_show_element(title)]
 
 _WEEKDAYS_SHORT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
 
@@ -45,7 +59,14 @@ def _wd_filter(date_str: str) -> str:
     except Exception:
         return ''
 
-# Vollständige Spotify Scopes (inkl. Liked Songs)
+# Kern-Scopes (identisch mit SpotifyClient.SCOPES in external/spotify_client.py,
+# damit .cache nach Playlist-Erstellung nicht wegen fehlender Zusatz-Scopes abgelehnt wird)
+_SPOTIFY_CORE_SCOPE = (
+    "user-follow-read playlist-read-private playlist-modify-public "
+    "playlist-modify-private ugc-image-upload"
+)
+
+# Vollständige Spotify Scopes (inkl. Liked Songs für Neu-Auth)
 _SPOTIFY_SCOPE = (
     "user-follow-read playlist-read-private playlist-modify-public "
     "playlist-modify-private ugc-image-upload user-modify-playback-state "
@@ -111,12 +132,26 @@ def _seconds_until_midnight_utc() -> int:
 
 
 def _save_concert_data(data: dict) -> None:
-    """Write concert_data.json atomically: write temp → rename."""
+    """Write concert_data.json atomically with retry and fallback for Windows file locks."""
+    import time
     data_file = BASE_DIR / "concert_data.json"
     tmp_file  = BASE_DIR / "concert_data.tmp"
+    content = json.dumps(data, ensure_ascii=False, indent=2)
     with _json_lock:
-        tmp_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        tmp_file.replace(data_file)
+        tmp_file.write_text(content, encoding="utf-8")
+        for attempt in range(5):
+            try:
+                tmp_file.replace(data_file)
+                return
+            except (PermissionError, OSError):
+                if attempt == 4:
+                    data_file.write_text(content, encoding="utf-8")
+                    try:
+                        tmp_file.unlink(missing_ok=True)
+                    except Exception:
+                        pass
+                    return
+                time.sleep(0.05)
 
 # -- Snapshot-DB (SQLite-Keimzelle) --
 from db.connection import create_connection
@@ -124,7 +159,7 @@ from repositories.snapshot_repository import SnapshotRepository
 from services.snapshot_service import SnapshotService, diff_setlists
 
 # Erst beim ersten Zugriff anlegen (nicht beim Import): sonst erzeugt jeder Import
-# - Tests, CI, Hilfsskripte - eine concertify.db neben app.py.
+# - Tests, CI, Hilfsskripte - eine concertify.db neben concertify.py.
 _snapshot_service_cache = None
 
 
@@ -159,42 +194,10 @@ def _idle_watchdog():
 
 _threading.Thread(target=_idle_watchdog, daemon=True).start()
 
-import html as _html
-import secrets as _secrets
-
-_ALLOWED_ORIGINS = ("http://localhost:5000", "http://127.0.0.1:5000")
-_ALLOWED_HOSTS = ("localhost", "127.0.0.1")
-_PUBLIC_GET_PATHS = {"/", "/health", "/callback"}
-
 @app.before_request
 def _touch():
     global _last_request
     _last_request = _time.time()
-    host = (request.headers.get("Host") or "").split(":")[0].lower()
-    if host and host not in _ALLOWED_HOSTS:
-        return jsonify({"error": "Invalid Host header"}), 403
-
-    is_public_get = (
-        request.method == "GET"
-        and (request.path in _PUBLIC_GET_PATHS or request.path.startswith("/static/"))
-    )
-    if not is_public_get:
-        sec_site = (request.headers.get("Sec-Fetch-Site") or "").lower()
-        if sec_site and sec_site not in ("same-origin", "none"):
-            return jsonify({"error": "Cross-site request rejected"}), 403
-        sec_mode = (request.headers.get("Sec-Fetch-Mode") or "").lower()
-        if request.method == "GET" and sec_mode == "navigate":
-            return jsonify({"error": "Direct browser navigation to API endpoint rejected"}), 403
-        origin = (request.headers.get("Origin") or "").rstrip("/")
-        if origin and origin not in _ALLOWED_ORIGINS:
-            return jsonify({"error": "Cross-origin request rejected"}), 403
-        referer = request.headers.get("Referer") or ""
-        referer_ok = any(referer.startswith(o + "/") or referer == o for o in _ALLOWED_ORIGINS)
-        if referer and not referer_ok:
-            return jsonify({"error": "Cross-origin Referer rejected"}), 403
-        if not app.testing and not os.environ.get("PYTEST_CURRENT_TEST"):
-            if origin not in _ALLOWED_ORIGINS and not referer_ok:
-                return jsonify({"error": "Missing local Origin or Referer header"}), 403
 
 
 @app.route("/")
@@ -344,8 +347,7 @@ def _build_env() -> dict:
     env = os.environ.copy()
     env.update(dotenv_values(BASE_DIR / ".env"))
     for key, val in _run_config.items():
-        if val:
-            env[key] = val
+        env[key] = val or ""
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUTF8"] = "1"
     env["PYTHONUNBUFFERED"] = "1"
@@ -359,21 +361,23 @@ def _stream_script(script: str, done_msg: str):
     def generate():
         global _fetch_data_proc
         # Doppelstart verhindern
-        if script == "fetch_data.py" and _fetch_data_proc and _fetch_data_proc.poll() is None:
+        if "fetch_data.py" in script and _fetch_data_proc and _fetch_data_proc.poll() is None:
             yield "data: ⚠️ Konzertsuche läuft bereits — bitte warten bis sie abgeschlossen ist.\n\n"
             yield "data: __done__\n\n"
             return
         proc = None
         try:
-            script_path = (BASE_DIR / "services" / script) if (BASE_DIR / "services" / script).exists() else (BASE_DIR / script)
+            script_file = BASE_DIR / script
+            if not script_file.exists() and (BASE_DIR / "services" / script).exists():
+                script_file = BASE_DIR / "services" / script
             proc = subprocess.Popen(
-                [sys.executable, str(script_path)],
+                [sys.executable, str(script_file)],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 env=_build_env(),
                 cwd=str(BASE_DIR),
             )
-            if script == "fetch_data.py":
+            if "fetch_data.py" in script:
                 _fetch_data_proc = proc
             for raw in iter(proc.stdout.readline, b""):
                 line = raw.decode("utf-8", errors="replace").rstrip()
@@ -393,13 +397,13 @@ def _stream_script(script: str, done_msg: str):
                     proc.wait(timeout=3)
                 except subprocess.TimeoutExpired:
                     proc.kill()
-            if script == "fetch_data.py" and _fetch_data_proc is proc:
+            if "fetch_data.py" in script and _fetch_data_proc is proc:
                 _fetch_data_proc = None
             return
         except Exception as e:
             yield f"data: ❌ Fehler: {e}\n\n"
         finally:
-            if script == "fetch_data.py" and _fetch_data_proc is proc:
+            if "fetch_data.py" in script and _fetch_data_proc is proc:
                 _fetch_data_proc = None
         yield "data: __done__\n\n"
     return generate
@@ -428,18 +432,29 @@ def preview_stream():
 @app.route("/refresh_stream")
 def refresh_stream():
     global _run_config
-    cities = request.args.get("cities", "").strip() or "Hamburg"
-    festivals = request.args.get("festivals", "Rock im Park").strip() or "Rock im Park"
+    cities_arg = request.args.get("cities", None)
+    festivals_arg = request.args.get("festivals", None)
+    if cities_arg is None and festivals_arg is None:
+        cities = "Hamburg"
+        festivals = "Rock im Park"
+    else:
+        cities = (cities_arg or "").strip()
+        festivals = (festivals_arg or "").strip()
+
     date_from = request.args.get("date_from", "").strip()
     date_to   = request.args.get("date_to", "").strip()
     _run_config["CONCERT_CITIES"] = cities
     _run_config["ACTIVE_FESTIVALS"] = festivals
     if date_from:
         _run_config["DATE_FILTER_FROM"] = date_from
+    else:
+        _run_config.pop("DATE_FILTER_FROM", None)
     if date_to:
         _run_config["DATE_FILTER_TO"] = date_to
+    else:
+        _run_config.pop("DATE_FILTER_TO", None)
     return Response(
-        _stream_script("fetch_data.py", "✅ Konzertdaten aktualisiert!")(),
+        _stream_script("services/fetch_data.py", "✅ Konzertdaten aktualisiert!")(),
         mimetype="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
@@ -948,7 +963,7 @@ def research_setlist():
     )
     try:
         _gemini_tick()
-        resp = _gc.models.generate_content(model="gemini-2.0-flash-lite", contents=prompt)
+        resp = _gc.models.generate_content(model="gemini-3.5-flash-lite", contents=prompt)
         text = resp.text.strip()
         # JSON aus Antwort extrahieren
         import re as _re
@@ -1007,7 +1022,7 @@ def fill_venues():
         )
         try:
             _gemini_tick()
-            resp = _gc2.models.generate_content(model="gemini-2.0-flash-lite", contents=prompt)
+            resp = _gc2.models.generate_content(model="gemini-3.5-flash-lite", contents=prompt)
             venue_raw = resp.text.strip().strip('"\'').strip()
             # Plausibilitäts-Check: kurzer Name, kein "unbekannt", kein langer Satz
             if (venue_raw
@@ -1037,16 +1052,40 @@ def fill_venues():
 
 @app.route("/remove_artist", methods=["POST"])
 def remove_artist():
-    """Entfernt einen Künstler aus concert_data.json (Hamburg + RiP)."""
+    """Entfernt einen Künstler aus concert_data.json und setzt ihn auf die persistente Blacklist."""
     data = request.get_json(force=True) or {}
     artist_name = data.get("artist", "").strip()
     if not artist_name:
         return jsonify({"error": "Kein Name"})
+    
+    from services.blacklist_service import add_excluded_artist
+    add_excluded_artist(artist_name)
+
     data_file = BASE_DIR / "concert_data.json"
     concert_data = json.loads(data_file.read_text(encoding="utf-8")) if data_file.exists() else {}
     concert_data.get("hamburg_artists", {}).pop(artist_name, None)
     concert_data.get("rip_artists", {}).pop(artist_name, None)
+    concert_data.get("setlist_data", {}).pop(artist_name, None)
     _save_concert_data(concert_data)
+    return jsonify({"ok": True, "excluded": True})
+
+
+@app.route("/excluded_artists", methods=["GET"])
+def get_excluded_artists():
+    """Gibt die Liste aller dauerhaft ausgeschlossenen Künstler zurück."""
+    from services.blacklist_service import load_excluded_artists
+    return jsonify({"ok": True, "excluded_artists": sorted(list(load_excluded_artists()))})
+
+
+@app.route("/unexclude_artist", methods=["POST"])
+def unexclude_artist():
+    """Entfernt einen Künstler von der persistenten Blacklist."""
+    data = request.get_json(force=True) or {}
+    artist_name = data.get("artist", "").strip()
+    if not artist_name:
+        return jsonify({"error": "Kein Name"})
+    from services.blacklist_service import remove_excluded_artist
+    remove_excluded_artist(artist_name)
     return jsonify({"ok": True})
 
 
@@ -1133,6 +1172,481 @@ def add_artist_manual():
     return jsonify({"ok": True, "festival": festival})
 
 
+# ── Spotify-Suche mit Zwei-Keys-Fallback (Client1 → Client2) ─────────────────
+# Beide Keys laufen als ClientCredentials-Apps (kein Benutzer-Login noetig).
+# Jeder Client hat einen eigenen Health-Status; ein gesperrter Client1 blockiert
+# damit nicht mehr den Client2. /search hat bei Spotify ein eigenes Straf-Limit.
+
+_CC_TOKEN_CACHE: dict = {}
+_ARTIST_ID_CACHE_FILE = ".artist_id_cache.json"
+_ARTIST_ID_CACHE_TTL = 7 * 86400
+
+
+def _health_banned(label: str) -> bool:
+    """True wenn die API laut Health-Cache noch im Sperrfenster liegt."""
+    h = _api_health.get(label) or {}
+    if h.get("ok") is not False:
+        return False
+    retry = h.get("retry_after") or 0
+    return bool(retry) and int(_time.time()) < h.get("checked", 0) + retry
+
+
+def _health_remaining(label: str) -> int:
+    """Restsekunden einer bekannten Sperre (0 wenn frei)."""
+    h = _api_health.get(label) or {}
+    if h.get("ok") is not False:
+        return 0
+    retry = h.get("retry_after") or 0
+    return max(0, int(h.get("checked", 0) + retry - int(_time.time())))
+
+
+def _get_cc_token(env: dict, which: int = 1, http_post=None) -> str | None:
+    """ClientCredentials-Token fuer Spotify-App 1 oder 2 (gecacht, kein Login)."""
+    if which == 2:
+        cid = env.get("SPOTIFY_CLIENT2_ID", "")
+        sec = env.get("SPOTIFY_CLIENT2_SECRET", "")
+    else:
+        cid = env.get("SPOTIFY_CLIENT_ID", "")
+        sec = env.get("SPOTIFY_CLIENT_SECRET", "")
+    if not (cid and sec):
+        return None
+    now = _time.time()
+    cached = _CC_TOKEN_CACHE.get(which)
+    if cached and cached[1] > now + 30:
+        return cached[0]
+    if http_post is None:
+        import requests
+        http_post = requests.post
+    try:
+        r = http_post(
+            "https://accounts.spotify.com/api/token",
+            data={"grant_type": "client_credentials"},
+            auth=(cid, sec),
+            timeout=10,
+        )
+        if r.status_code != 200:
+            return None
+        payload = r.json()
+        token = payload.get("access_token")
+        if not token:
+            return None
+        _CC_TOKEN_CACHE[which] = (token, now + int(payload.get("expires_in", 3600)))
+        return token
+    except Exception:
+        return None
+
+
+def _spotify_get_json(env: dict, path: str, params: dict | None = None, timeout: int = 8):
+    """Einzelner Spotify-GET ueber Client1 → Client2 (Health-gesteuert).
+
+    Returns das JSON-dict oder None. Health wird NACH ENDPUNKT-GRUPPE gefuehrt:
+    /search hat bei Spotify ein eigenes Limit (haeufig Laenger gesperrt als die
+    Daten-Endpunkte) — eine Suchsperre darf daher nicht die Alben-Aufloesung
+    (artists/albums/tracks) blockieren und umgekehrt.
+    """
+    import requests
+    if path.startswith("search"):
+        labels = (("spotify_cc_search", 1), ("spotify_cc2_search", 2))
+    else:
+        labels = (("spotify_cc", 1), ("spotify_cc2", 2))
+    for label, which in labels:
+        if _health_banned(label):
+            continue
+        token = _get_cc_token(env, which)
+        if not token:
+            continue
+        try:
+            r = requests.get(
+                f"https://api.spotify.com/v1/{path}",
+                params=params,
+                headers={"Authorization": f"Bearer {token}"},
+                timeout=timeout,
+            )
+        except Exception:
+            continue
+        if r.status_code == 429:
+            retry = int(r.headers.get("Retry-After", 0) or 0) or 300
+            _update_api_health(label, False, error="rate_limited", retry_after=retry)
+            continue
+        if r.status_code != 200:
+            continue
+        _update_api_health(label, True)
+        return r.json()
+    return None
+
+
+def _search_songs_two_clients(env, artist_name, songs, *, http_get=None, token_for=None, sleep=None):
+    """Song-Abgleich per Spotify /search: Client1 zuerst, bei 429 auf Client2.
+
+    Returns (found: {song: uri}, last_retry: int, any_banned: bool).
+    """
+    import re as _re
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    if http_get is None:
+        import requests
+        http_get = requests.get
+    if token_for is None:
+        def token_for(w):
+            return _get_cc_token(env, w)
+    if sleep is None:
+        sleep = _time.sleep
+
+    artist_lower = artist_name.lower()
+    found: dict = {}
+    last_retry = 0
+    any_banned = False
+
+    # Titel-Normalisierung wie im Alben-Pfad: Klammer-Zusaetze ("(feat. ...)",
+    # "(Live)", "[Remastered]") werden entfernt. Sonst scheitern Songs, deren
+    # Spotify-Titel ein Suffix traegt (belegt: "White Christ (feat. Sakis Tolis)").
+    def _norm(s: str) -> str:
+        return _norm_song_title(s)
+
+    class _SpotifyRateLimit(Exception):
+        def __init__(self, retry_after=0):
+            self.retry_after = retry_after
+
+    for label, which in (("spotify_cc_search", 1), ("spotify_cc2_search", 2)):
+        remaining = [s for s in songs if not found.get(s)]
+        if not remaining:
+            break
+        if _health_banned(label):
+            any_banned = True
+            continue
+        token = token_for(which)
+        if not token:
+            continue
+        headers = {"Authorization": f"Bearer {token}"}
+
+        def _check_song(song):
+            song_norm = _norm(song)
+            for q in (f'track:"{song}" artist:"{artist_name}"', f'{song} {artist_name}'):
+                sleep(0.35)  # Drosselung gegen Burst-Limits
+                r = http_get(
+                    "https://api.spotify.com/v1/search",
+                    params={"q": q, "type": "track", "limit": 5},
+                    headers=headers,
+                    timeout=5,
+                )
+                if r.status_code == 429:
+                    raise _SpotifyRateLimit(int(r.headers.get("Retry-After", 0) or 0))
+                if r.status_code != 200:
+                    return song, None
+                items = r.json().get("tracks", {}).get("items", [])
+                for t in items:
+                    t_artists = [a["name"].lower() for a in t.get("artists", [])]
+                    if _norm(t["name"]) == song_norm and any(
+                        artist_lower in a or a in artist_lower for a in t_artists
+                    ):
+                        return song, t["uri"]
+            return song, None
+
+        executor = ThreadPoolExecutor(max_workers=2)
+        client_banned = False
+        try:
+            futures = {executor.submit(_check_song, s): s for s in remaining[:40]}
+            for f in as_completed(futures, timeout=25):
+                try:
+                    song, uri = f.result()
+                except _SpotifyRateLimit as rl:
+                    last_retry = rl.retry_after or 300
+                    any_banned = True
+                    client_banned = True
+                    _update_api_health(label, False, error="rate_limited", retry_after=last_retry)
+                    break
+                if uri:
+                    found[song] = uri
+        except Exception:
+            pass
+        finally:
+            executor.shutdown(wait=False)
+        if not client_banned:
+            _update_api_health(label, True)
+    return found, last_retry, any_banned
+
+
+def _load_artist_id_cache() -> dict:
+    f = BASE_DIR / _ARTIST_ID_CACHE_FILE
+    try:
+        data = json.loads(f.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_artist_id_cache(data: dict) -> None:
+    try:
+        (BASE_DIR / _ARTIST_ID_CACHE_FILE).write_text(
+            json.dumps(data, ensure_ascii=False), encoding="utf-8"
+        )
+    except Exception:
+        pass
+
+
+def _followed_artist_ids(env: dict) -> dict:
+    """Name (lower) → Spotify-ID der gefolgten Kuenstler; wochenweise gecacht.
+
+    Quelle ist /me/following (kein /search!) — funktioniert auch, wenn die
+    Suche gerade gesperrt ist.
+    """
+    cache = _load_artist_id_cache()
+    artists = cache.get("artists") or {}
+    if artists and (_time.time() - cache.get("fetched_at", 0)) < _ARTIST_ID_CACHE_TTL:
+        return artists
+
+    import requests
+    try:
+        auth = _make_spotify_oauth(env)
+        token_info = auth.get_cached_token() or {}
+        access = token_info.get("access_token")
+        if not access:
+            return artists
+        fetched: dict = {}
+        after = None
+        while True:
+            params = {"type": "artist", "limit": 50}
+            if after:
+                params["after"] = after
+            r = requests.get(
+                "https://api.spotify.com/v1/me/following",
+                params=params,
+                headers={"Authorization": f"Bearer {access}"},
+                timeout=8,
+            )
+            if r.status_code != 200:
+                break
+            page = r.json().get("artists", {})
+            for a in page.get("items", []):
+                name = (a.get("name") or "").strip()
+                if name and a.get("id"):
+                    fetched[name.lower()] = {"id": a["id"], "name": name}
+            after = (page.get("cursors") or {}).get("after")
+            if not after:
+                break
+        if fetched:
+            _save_artist_id_cache({"fetched_at": _time.time(), "artists": fetched})
+            return fetched
+    except Exception:
+        pass
+    return artists
+
+
+def _norm_artist_key(name: str) -> str:
+    import re as _re
+    return _re.sub(r"[^\w\s]", "", name.lower()).replace(" ", "").strip()
+
+
+def _artist_id_for(env: dict, artist_name: str) -> str | None:
+    """Artist-ID ohne /search: exakter oder normalisierter Treffer in den Follows."""
+    artists = _followed_artist_ids(env)
+    if not artists:
+        return None
+    hit = artists.get(artist_name.strip().lower())
+    if hit:
+        return hit.get("id")
+    target = _norm_artist_key(artist_name)
+    for key, entry in artists.items():
+        if _norm_artist_key(key) == target:
+            return entry.get("id")
+    return None
+
+
+def _norm_song_title(title: str) -> str:
+    """Songtitel fuer Alben-Matching normalisieren (Klammer-Zusaetze entfernen)."""
+    import re as _re
+    t = title.lower().replace("\u2019", "'")
+    t = _re.sub(r"\(.*?\)|\[.*?\]", " ", t)
+    t = _re.sub(r"[^\w\s]", " ", t)
+    return _re.sub(r"\s+", " ", t).strip()
+
+
+def _norm_song_title_core(title: str) -> str:
+    """' - Zusatz' (Remaster/Live-Version) zuerst abschneiden, dann normalisieren."""
+    import re as _re
+    raw = title.lower().replace("\u2019", "'")
+    raw = _re.sub(r"\s+-\s+.*$", " ", raw)
+    t = _re.sub(r"\(.*?\)|\[.*?\]", " ", raw)
+    t = _re.sub(r"[^\w\s]", " ", t)
+    return _re.sub(r"\s+", " ", t).strip()
+
+
+def _match_songs_to_discography(songs: list, tracks: list) -> dict:
+    """Setlist-Titel gegen Diskografie-Tracks matchen (exakt → Suffix-Variante → Teilstring)."""
+    by_norm: dict = {}
+    by_core: dict = {}
+    for t in tracks:
+        name = t.get("name") or ""
+        uri = t.get("uri") or ""
+        if not (name and uri):
+            continue
+        n = _norm_song_title(name)
+        c = _norm_song_title_core(name)
+        if n and n not in by_norm:
+            by_norm[n] = t
+        if c and c not in by_core:
+            by_core[c] = t
+
+    matched: dict = {}
+    for song in songs:
+        n = _norm_song_title(song)
+        c = _norm_song_title_core(song)
+        hit = by_norm.get(n) or (by_core.get(c) if c else None)
+        if not hit and len(n) >= 6:
+            for key, t in by_norm.items():
+                if len(key) >= 6 and (n in key or key in n):
+                    hit = t
+                    break
+        if hit:
+            matched[song] = hit["uri"]
+    return matched
+
+
+def _load_track_cache() -> dict:
+    f = BASE_DIR / ".track_cache.json"
+    try:
+        data = json.loads(f.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_track_cache(cache: dict) -> None:
+    try:
+        (BASE_DIR / ".track_cache.json").write_text(
+            json.dumps(cache, ensure_ascii=False), encoding="utf-8"
+        )
+    except Exception:
+        pass
+
+
+def _fetch_discography_tracks(env: dict, artist_id: str, max_albums: int = 40, sleep_s: float = 0.2):
+    """Album-Tracks eines Kuenstlers ueber /artists/{id}/albums (ohne /search).
+
+    Returns (tracks: list[{name, uri}], complete: bool). complete=False → durch
+    429 abgebrochen; das Ergebnis wird dann nicht gecacht.
+    """
+    cache_key = f"{artist_id}::discography"
+    cache = _load_track_cache()
+    entry = cache.get(cache_key)
+    if (
+        isinstance(entry, dict)
+        and entry.get("tracks")
+        and entry.get("complete")
+        and entry.get("max_albums", 0) >= max_albums
+    ):
+        return entry["tracks"], True
+
+    releases: list = []
+    offset = 0
+    # artists/{id}/albums akzeptiert bei diesen Apps nur noch limit<=10 (400 sonst).
+    # Alben/Compilations reichen fuers Setlist-Matching; Singles deckt der
+    # Recent-Tracks-Pfad ab.
+    while offset < 80:
+        data = _spotify_get_json(
+            env,
+            f"artists/{artist_id}/albums",
+            {"include_groups": "album,compilation", "limit": 10, "offset": offset},
+        )
+        if data is None:
+            partial = entry.get("tracks", []) if isinstance(entry, dict) else []
+            return partial, False
+        releases.extend(data.get("items", []))
+        if not data.get("next"):
+            break
+        offset += 10
+        _time.sleep(sleep_s)
+
+    # Alben/Compilations, je neueste zuerst
+    seen_albums: set = set()
+    ordered: list = []
+    for a in sorted(releases, key=lambda x: x.get("release_date", ""), reverse=True):
+        aid = a.get("id")
+        if aid and aid not in seen_albums:
+            seen_albums.add(aid)
+            ordered.append(a)
+
+    tracks: list = []
+    seen_tracks: set = set()
+    for album in ordered[:max_albums]:
+        data = _spotify_get_json(
+            env, f"albums/{album['id']}/tracks", {"limit": 50, "market": "DE"}
+        )
+        if data is None:
+            return tracks, False
+        for t in data.get("items", []):
+            tid = t.get("id")
+            if tid and tid not in seen_tracks:
+                seen_tracks.add(tid)
+                tracks.append(
+                    {"name": t.get("name", ""), "uri": t.get("uri") or f"spotify:track:{tid}"}
+                )
+        _time.sleep(sleep_s)
+
+    fresh = _load_track_cache()
+    fresh[cache_key] = {
+        "tracks": tracks,
+        "max_albums": max_albums,
+        "complete": True,
+        "fetched_at": int(_time.time()),
+    }
+    _save_track_cache(fresh)
+    return tracks, True
+
+
+def _fetch_recent_tracks(env: dict, artist_id: str, albums_n: int = 4):
+    """Tracks der neuesten Releases — Ersatz fuer /top-tracks (fuer neue Apps gesperrt)."""
+    cache_key = f"{artist_id}::recent_albums"
+    cache = _load_track_cache()
+    entry = cache.get(cache_key)
+    if isinstance(entry, dict) and entry.get("tracks"):
+        return entry["tracks"], True
+
+    data = _spotify_get_json(
+        env, f"artists/{artist_id}/albums", {"include_groups": "album,single", "limit": 10}
+    )
+    tracks: list = []
+    seen: set = set()
+    if data is not None:
+        albums = sorted(
+            data.get("items", []), key=lambda x: x.get("release_date", ""), reverse=True
+        )
+        main = [a for a in albums if a.get("album_type") == "album"]
+        rest = [a for a in albums if a.get("album_type") != "album"]
+        for album in (main + rest)[:albums_n]:
+            tdata = _spotify_get_json(
+                env, f"albums/{album['id']}/tracks", {"limit": 50, "market": "DE"}
+            )
+            if tdata is None:
+                continue
+            for t in tdata.get("items", []):
+                tid = t.get("id")
+                if tid and tid not in seen:
+                    seen.add(tid)
+                    tracks.append(
+                        {"name": t.get("name", ""), "uri": t.get("uri") or f"spotify:track:{tid}"}
+                    )
+            _time.sleep(0.2)
+    if tracks:
+        fresh = _load_track_cache()
+        fresh[cache_key] = {"tracks": tracks, "fetched_at": int(_time.time())}
+        _save_track_cache(fresh)
+    return tracks, data is not None
+
+
+def _resolve_uris_via_discography(env: dict, artist_name: str, songs: list) -> dict:
+    """Fehlende Songs ueber die Alben des Kuenstlers aufloesen (ohne Spotify-Suche)."""
+    if not songs or _health_banned("spotify_disc"):
+        return {}
+    artist_id = _artist_id_for(env, artist_name)
+    if not artist_id:
+        return {}
+    tracks, complete = _fetch_discography_tracks(env, artist_id)
+    if not complete:
+        # Walk durch 429 abgebrochen — kurz pausieren, nicht sofort erneut laufen
+        _update_api_health("spotify_disc", False, error="aborted", retry_after=600)
+    return _match_songs_to_discography(songs, tracks)
+
+
 @app.route("/check_spotify", methods=["POST"])
 def check_spotify():
     """Check which songs exist on Spotify for an artist. Returns {song: uri_or_null}."""
@@ -1143,82 +1657,110 @@ def check_spotify():
     if not songs or not artist_name:
         return jsonify({"results": {}})
 
-    # Sofort abbrechen wenn Spotify CC bekannt rate-limited ist
-    _cc_health = _api_health.get("spotify_cc", {})
-    if _cc_health.get("ok") is False:
-        _retry = _cc_health.get("retry_after", 0)
-        _checked = _cc_health.get("checked", 0)
-        if _retry and (int(_time.time()) < _checked + _retry):
-            return jsonify({"results": {s: None for s in songs}, "rate_limited": True, "retry_after": _retry})
+    # 1. Zuerst lokalen Cache prüfen (sowohl concert_data.json als auch .track_cache.json)
+    _cache_cd_file = BASE_DIR / "concert_data.json"
+    _cache_cd = json.loads(_cache_cd_file.read_text(encoding="utf-8")) if _cache_cd_file.exists() else {}
+    _artist_cached_uris = _cache_cd.get("setlist_data", {}).get(artist_name, {}).get("spotify_uris", {})
+
+    _track_cache_file = BASE_DIR / ".track_cache.json"
+    _global_track_cache = json.loads(_track_cache_file.read_text(encoding="utf-8")) if _track_cache_file.exists() else {}
+
+    results = {s: None for s in songs}
+    songs_to_check = []
+    artist_lower = artist_name.lower()
+
+    for s in songs:
+        if is_show_element(s):
+            continue
+        if s in _artist_cached_uris and _artist_cached_uris[s]:
+            results[s] = _artist_cached_uris[s]
+            continue
+        cache_key = f"{artist_lower}::{s.lower()}"
+        if cache_key in _global_track_cache and _global_track_cache[cache_key]:
+            results[s] = _global_track_cache[cache_key]
+            continue
+        songs_to_check.append(s)
+
+    # Wenn alle Songs bereits gecacht sind: Sofort zurückgeben — kein API-Call nötig!
+    if not songs_to_check:
+        return jsonify({"results": results})
 
     env = dotenv_values(BASE_DIR / ".env")
-    try:
-        import re as _re
-        import requests as _req_cs
-        from concurrent.futures import ThreadPoolExecutor, as_completed
+    serper_key = env.get("SERPER_API_KEY", "")
 
-        _auth_cs = _make_spotify_oauth(env)
-        _tok_cs  = _auth_cs.get_cached_token()
-        if not _tok_cs:
-            return jsonify({"results": {s: None for s in songs}})
-        _access_token = _tok_cs["access_token"]
-        _headers_cs   = {"Authorization": f"Bearer {_access_token}"}
+    # 2. Spotify-Suche ueber Client1 → Client2 (jeder Client eigener Health-Status).
+    #    Nur ueberspringen, wenn BEIDE Clients gesperrt sind — Client2 ist genau
+    #    fuer den Fall gedacht, dass Client1 im Limit liegt.
+    #    Hinweis: Die Suche hat ein eigenes Limit; der Alben-Fallback (Schritt 3)
+    #    nutzt die Daten-Endpunkte und bleibt auch bei Suchsperre nutzbar.
+    rate_limited = False
+    _retry = 0
+    if _health_banned("spotify_cc_search") and _health_banned("spotify_cc2_search"):
+        rate_limited = True
+        _retry = max(_health_remaining("spotify_cc_search"), _health_remaining("spotify_cc2_search"))
+    else:
+        _found, _last_retry, _banned = _search_songs_two_clients(env, artist_name, songs_to_check)
+        results.update(_found)
+        if _banned:
+            rate_limited = True
+            _retry = _last_retry or max(
+                _health_remaining("spotify_cc_search"), _health_remaining("spotify_cc2_search")
+            )
 
-        def _norm(s):
-            return _re.sub(r"[^\w\s]", "", s.lower()).strip()
+    # 3. Alben-Fallback: fehlende Songs ueber die Diskografie des Kuenstlers
+    #    aufloesen — braucht KEIN /search und funktioniert auch bei Suchsperre.
+    still_missing = [s for s in songs_to_check if not results.get(s)]
+    if still_missing:
+        results.update(_resolve_uris_via_discography(env, artist_name, still_missing))
 
-        artist_lower = artist_name.lower()
+    # 4. Fallback auf Serper für noch fehlende Songs (letzter Notnagel)
+    still_missing = [s for s in songs_to_check if not results.get(s)]
+    if still_missing and serper_key:
+        import re as _re_serper
+        import requests as _req_serper
 
-        class _SpotifyRateLimit(Exception):
-            def __init__(self, retry_after=0):
-                self.retry_after = retry_after
-
-        def _check_song(song):
-            # Direkte HTTP-Requests statt Spotipy — kein internes Retry-Waiting bei 429
-            song_norm = _norm(song)
-            for q in [f'track:"{song}" artist:"{artist_name}"', f'{song} {artist_name}']:
-                r = _req_cs.get(
-                    "https://api.spotify.com/v1/search",
-                    params={"q": q, "type": "track", "limit": 5},
-                    headers=_headers_cs, timeout=5,
+        for song in still_missing[:30]:
+            try:
+                s_resp = _req_serper.post(
+                    "https://google.serper.dev/search",
+                    json={"q": f'site:open.spotify.com/track "{song}" "{artist_name}"'},
+                    headers={"X-API-KEY": serper_key},
+                    timeout=5,
                 )
-                if r.status_code == 429:
-                    raise _SpotifyRateLimit(int(r.headers.get("Retry-After", 0)))
-                if r.status_code != 200:
-                    return song, None
-                items = r.json().get("tracks", {}).get("items", [])
-                for t in items:
-                    t_artists = [a["name"].lower() for a in t.get("artists", [])]
-                    if _norm(t["name"]) == song_norm and any(artist_lower in a or a in artist_lower for a in t_artists):
-                        return song, t["uri"]
-            return song, None
+                if s_resp.status_code == 200:
+                    for item in s_resp.json().get("organic", []):
+                        link = item.get("link", "")
+                        m = _re_serper.search(r"spotify\.com/track/([a-zA-Z0-9]+)", link)
+                        if m:
+                            results[song] = f"spotify:track:{m.group(1)}"
+                            break
+            except Exception:
+                pass
 
-        songs_to_check = songs[:40]
-        results = {s: None for s in songs}
-        rate_limited = False
-        retry_after = 0
-        executor = ThreadPoolExecutor(max_workers=5)
+    # Persist newly found URIs into concert_data.json and .track_cache.json
+    newly_found = {s: uri for s, uri in results.items() if uri and s not in _artist_cached_uris}
+    if newly_found:
+        _fresh_cd = json.loads(_cache_cd_file.read_text(encoding="utf-8")) if _cache_cd_file.exists() else {}
+        _sl = _fresh_cd.setdefault("setlist_data", {}).setdefault(artist_name, {})
+        _uris = _sl.setdefault("spotify_uris", {})
+        _uris.update(newly_found)
+        _save_concert_data(_fresh_cd)
+
         try:
-            futures = {executor.submit(_check_song, s): s for s in songs_to_check}
-            for f in as_completed(futures, timeout=25):
-                try:
-                    song, uri = f.result()
-                    results[song] = uri
-                except _SpotifyRateLimit as _rl:
-                    rate_limited = True
-                    retry_after = _rl.retry_after
-                    _update_api_health("spotify_cc", False, error="rate_limited", retry_after=retry_after)
-                    break
+            _tc = json.loads(_track_cache_file.read_text(encoding="utf-8")) if _track_cache_file.exists() else {}
+            for s, uri in newly_found.items():
+                _tc[f"{artist_lower}::{s.lower()}"] = uri
+            _track_cache_file.write_text(json.dumps(_tc, ensure_ascii=False, indent=2), encoding="utf-8")
         except Exception:
             pass
-        finally:
-            executor.shutdown(wait=False)
 
-        if rate_limited:
-            return jsonify({"results": {s: None for s in songs}, "rate_limited": True, "retry_after": retry_after})
-        return jsonify({"results": results})
-    except Exception as e:
-        return jsonify({"error": str(e), "results": {s: None for s in songs}})
+    unresolved = [s for s in songs if not results.get(s)]
+    if not unresolved:
+        rate_limited = False
+
+    if rate_limited and unresolved:
+        return jsonify({"results": results, "rate_limited": True, "retry_after": _retry})
+    return jsonify({"results": results})
 
 
 @app.route("/health")
@@ -1232,6 +1774,7 @@ def api_health():
     env = dotenv_values(BASE_DIR / ".env")
     keys = {
         "spotify_cc":  bool(env.get("SPOTIFY_CLIENT_ID") and env.get("SPOTIFY_CLIENT_SECRET")),
+        "spotify_cc2": bool(env.get("SPOTIFY_CLIENT2_ID") and env.get("SPOTIFY_CLIENT2_SECRET")),
         "spotify_oauth": (BASE_DIR / ".cache").exists(),
         "setlist":     bool(env.get("SETLISTFM_API_KEY")),
         "gemini":      bool(env.get("GEMINI_API_KEY") and env.get("GEMINI_API_KEY") != "dein-key-hier"),
@@ -1239,9 +1782,15 @@ def api_health():
         "ticketmaster": bool(env.get("TICKETMASTER_API_KEY")),
         "serper":      bool(env.get("SERPER_API_KEY")),
     }
+    # UI-Schluessel -> interner Health-Schluessel: fuer Spotify zeigt das Panel
+    # den Zustand der SUCHE (eigenes Limit, kritisch fuer den Song-Abgleich).
+    health_lookup = {
+        "spotify_cc":  "spotify_cc_search",
+        "spotify_cc2": "spotify_cc2_search",
+    }
     result = {}
     for api_id, has_key in keys.items():
-        cached = _api_health.get(api_id, {})
+        cached = _api_health.get(health_lookup.get(api_id, api_id), {})
         result[api_id] = {
             "has_key":     has_key,
             "ok":          cached.get("ok"),
@@ -1258,27 +1807,35 @@ def api_health_check():
     import re as _re_h
     from concurrent.futures import ThreadPoolExecutor, as_completed
     data = request.get_json(force=True) or {}
-    apis = data.get("apis") or ["spotify_cc", "spotify_oauth", "setlist", "gemini", "tavily", "ticketmaster", "serper"]
+    apis = data.get("apis") or ["spotify_cc", "spotify_cc2", "spotify_oauth", "setlist", "gemini", "tavily", "ticketmaster", "serper"]
     env  = dotenv_values(BASE_DIR / ".env")
 
-    def _probe_spotify_cc():
-        cc_id  = env.get("SPOTIFY_CLIENT_ID", "")
-        cc_sec = env.get("SPOTIFY_CLIENT_SECRET", "")
+    def _probe_spotify_cc(which: int = 1):
+        if which == 2:
+            label = "spotify_cc2"
+            health_label = "spotify_cc2_search"
+            cc_id  = env.get("SPOTIFY_CLIENT2_ID", "")
+            cc_sec = env.get("SPOTIFY_CLIENT2_SECRET", "")
+        else:
+            label = "spotify_cc"
+            health_label = "spotify_cc_search"
+            cc_id  = env.get("SPOTIFY_CLIENT_ID", "")
+            cc_sec = env.get("SPOTIFY_CLIENT_SECRET", "")
         if not (cc_id and cc_sec):
-            return "spotify_cc", {"ok": None, "error": "Kein Key"}
+            return label, {"ok": None, "error": "Kein Key"}
         try:
             from spotipy import Spotify
             from spotipy.oauth2 import SpotifyClientCredentials
             sp = Spotify(auth_manager=SpotifyClientCredentials(client_id=cc_id, client_secret=cc_sec), requests_timeout=6)
             sp.search(q="test", type="track", limit=1)
-            _update_api_health("spotify_cc", True)
-            return "spotify_cc", {"ok": True}
+            _update_api_health(health_label, True)
+            return label, {"ok": True}
         except Exception as e:
             err = str(e)
             m = _re_h.search(r'[Rr]etry.*?(\d+)\s*s', err)
             retry = int(m.group(1)) if m else 0
-            _update_api_health("spotify_cc", False, error=err, retry_after=retry)
-            return "spotify_cc", {"ok": False, "error": err[:120], "retry_after": retry}
+            _update_api_health(health_label, False, error=err, retry_after=retry)
+            return label, {"ok": False, "error": err[:120], "retry_after": retry}
 
     def _probe_spotify_oauth():
         cache_path = BASE_DIR / ".cache"
@@ -1290,7 +1847,7 @@ def api_health_check():
                 client_id=env.get("SPOTIFY_CLIENT_ID", ""),
                 client_secret=env.get("SPOTIFY_CLIENT_SECRET", ""),
                 redirect_uri=env.get("SPOTIFY_REDIRECT_URI", "http://127.0.0.1:8888/callback"),
-                scope=_SPOTIFY_SCOPE, cache_path=str(cache_path),
+                scope=_SPOTIFY_CORE_SCOPE, cache_path=str(cache_path),
             )
             token = auth.get_cached_token()
             if not token:
@@ -1335,7 +1892,7 @@ def api_health_check():
             return "gemini", {"ok": None, "error": "Kein Key"}
         try:
             from google import genai as _gai
-            _gai.Client(api_key=gkey).models.generate_content(model="gemini-2.0-flash-lite", contents="Hi")
+            _gai.Client(api_key=gkey).models.generate_content(model="gemini-3.5-flash-lite", contents="Hi")
             _gemini_tick()
             _update_api_health("gemini", True)
             return "gemini", {"ok": True, "requests_today": _gemini_counter["count"], "limit": GEMINI_RPD_LIMIT}
@@ -1397,6 +1954,7 @@ def api_health_check():
 
     probe_map = {
         "spotify_cc": _probe_spotify_cc,
+        "spotify_cc2": lambda: _probe_spotify_cc(2),
         "spotify_oauth": _probe_spotify_oauth,
         "setlist": _probe_setlist,
         "gemini": _probe_gemini,
@@ -1466,6 +2024,20 @@ def get_playlists():
             if result.get("next") is None:
                 break
             offset += 50
+
+        data_file = BASE_DIR / "concert_data.json"
+        if data_file.exists():
+            concert_data = json.loads(data_file.read_text(encoding="utf-8"))
+            history_by_id = {entry.get("playlist_id"): entry for entry in concert_data.get("concert_history", [])}
+            for playlist in playlists:
+                artists = history_by_id.get(playlist["id"], {}).get("artists", {})
+                main_artists = [(name, snap) for name, snap in artists.items() if snap.get("source") == "concert"]
+                if len(main_artists) == 1:
+                    name, snap = main_artists[0]
+                    playlist["cover_artist"] = name
+                    tour = snap.get("tour_name", "")
+                    if tour and not tour.startswith("__"):
+                        playlist["cover_tour"] = tour
 
         playlists.sort(key=lambda p: (p["date_sort"] == "", p["date_sort"]))
         for p in playlists:
@@ -1627,18 +2199,16 @@ def search_tracks():
 
     env = dotenv_values(BASE_DIR / ".env")
     try:
-        from spotipy import Spotify
-        from spotipy.oauth2 import SpotifyClientCredentials
-        sp = Spotify(auth_manager=SpotifyClientCredentials(
-            client_id=env.get("SPOTIFY_CLIENT_ID", ""),
-            client_secret=env.get("SPOTIFY_CLIENT_SECRET", ""),
-        ), requests_timeout=8)
-        r = sp.search(q=f'track:"{q}" artist:"{artist}"', type="track", limit=8)
-        items = r.get("tracks", {}).get("items", [])
+        data = _spotify_get_json(
+            env, "search", {"q": f'track:"{q}" artist:"{artist}"', "type": "track", "limit": 8}
+        )
+        items = (data or {}).get("tracks", {}).get("items", [])
         # fallback: loose search if strict returns nothing
         if not items:
-            r2 = sp.search(q=f'{q} {artist}', type="track", limit=8)
-            items = r2.get("tracks", {}).get("items", [])
+            data = _spotify_get_json(
+                env, "search", {"q": f"{q} {artist}", "type": "track", "limit": 8}
+            )
+            items = (data or {}).get("tracks", {}).get("items", [])
         tracks = []
         seen = set()
         for t in items:
@@ -1651,51 +2221,23 @@ def search_tracks():
                 "uri":   t["uri"],
                 "album": t.get("album", {}).get("name", ""),
             })
-        _update_api_health("spotify_cc", True)
         return jsonify({"tracks": tracks})
     except Exception as e:
-        err = str(e)
-        import re as _re2
-        m = _re2.search(r'[Rr]etry.*?(\d+)\s*s', err)
-        retry = int(m.group(1)) if m else 0
-        _update_api_health("spotify_cc", False, error=err, retry_after=retry)
-        return jsonify({"tracks": [], "error": err})
+        return jsonify({"tracks": [], "error": str(e)})
 
 
 @app.route("/search_artists")
 def search_artists():
-    """Spotify-Autocomplete: Künstlervorschläge beim Tippen."""
+    """Spotify-Autocomplete: Künstlervorschläge beim Tippen (Zwei-Keys, ohne spotipy-Retries)."""
     q = request.args.get("q", "").strip()
     if len(q) < 2:
         return jsonify([])
     env = dotenv_values(BASE_DIR / ".env")
 
-    try:
-        sp = _make_spotify_client(env)
-    except RuntimeError:
-        return jsonify({"error": "auth"})
-
-    from concurrent.futures import ThreadPoolExecutor, TimeoutError as _FutTimeout
-    import re as _re_sa
-    _ex = ThreadPoolExecutor(max_workers=1)
-    _fut = _ex.submit(lambda: sp.search(q=q, type="artist", limit=8))
-    try:
-        r = _fut.result(timeout=6)
-        _ex.shutdown(wait=False)
-        _update_api_health("spotify_cc", True)
-    except _FutTimeout:
-        _ex.shutdown(wait=False)
-        _update_api_health("spotify_cc", False, error="Timeout")
-        return jsonify({"error": "timeout"})
-    except Exception as _e_sa:
-        _ex.shutdown(wait=False)
-        _err_sa = str(_e_sa)
-        _m_sa = _re_sa.search(r'[Rr]etry.*?(\d+)\s*s', _err_sa)
-        _retry_sa = int(_m_sa.group(1)) if _m_sa else 0
-        _update_api_health("spotify_cc", False, error=_err_sa, retry_after=_retry_sa)
-        return jsonify([])
-
-    items = r.get("artists", {}).get("items", [])
+    # Ueber die Zwei-Keys-Kette (Client1 -> Client2); Health wird im
+    # SUCHE-Label gefuehrt, damit eine Suchsperre den Alben-Pfad nicht blockiert.
+    data = _spotify_get_json(env, "search", {"q": q, "type": "artist", "limit": 8})
+    items = (data or {}).get("artists", {}).get("items", [])
     return jsonify([
         {
             "name":   a["name"],
@@ -1727,7 +2269,21 @@ def add_song_to_artist():
     if title not in target_list:
         target_list.append(title)
     if uri:
-        entry["spotify_uris"][title] = uri
+        entry.setdefault("spotify_uris", {})[title] = uri
+        try:
+            cache_path = BASE_DIR / ".track_cache.json"
+            cache = json.loads(cache_path.read_text(encoding="utf-8")) if cache_path.exists() else {}
+            cache[f"{artist.lower()}::{title.lower()}"] = uri
+            cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+
+    scores = entry.setdefault("scores", {})
+    scores[title] = 1.0
+    badges = entry.setdefault("badges", {})
+    badges[title] = "manual"
+    if "manual_order" in entry and title not in entry["manual_order"]:
+        entry["manual_order"].append(title)
 
     concert_data["setlist_data"] = setlist_data
     _save_concert_data(concert_data)
@@ -1749,40 +2305,32 @@ def new_releases():
     import re as _re
     _live_pat = _re.compile(r'\blive\b', _re.IGNORECASE)
 
-    try:
-        from spotipy import Spotify
-        from spotipy.oauth2 import SpotifyOAuth
-        sp = Spotify(auth_manager=SpotifyOAuth(
-            client_id=env.get("SPOTIFY_CLIENT_ID", ""),
-            client_secret=env.get("SPOTIFY_CLIENT_SECRET", ""),
-            redirect_uri=env.get("SPOTIFY_REDIRECT_URI", "http://127.0.0.1:8888/callback"),
-            scope="user-follow-read",
-            cache_path=str(BASE_DIR / ".cache"),
-        ))
-        # Künstler-ID suchen
-        r = sp.search(q=f"artist:{artist}", type="artist", limit=1)
-        items = r.get("artists", {}).get("items", [])
-        if not items:
-            return jsonify({"songs": [], "error": "Künstler nicht gefunden"})
+    # Artist-ID ueber die Zwei-Keys-Suche, sonst ueber die Follows (kein /search)
+    artist_id = None
+    data_res = _spotify_get_json(
+        env, "search", {"q": f'artist:"{artist}"', "type": "artist", "limit": 1}
+    )
+    items = (data_res or {}).get("artists", {}).get("items", [])
+    if items:
         artist_id = items[0]["id"]
+    if not artist_id:
+        artist_id = _artist_id_for(env, artist)
+    if not artist_id:
+        return jsonify({"songs": [], "error": "Künstler nicht gefunden"})
 
-        # Neueste Alben/Singles holen (nach Release-Datum sortiert)
-        albums = sp.artist_albums(artist_id, album_type="album,single", limit=10)
-        songs = []
-        seen = {s.lower() for s in already}
-        for album in sorted(albums["items"], key=lambda a: a["release_date"], reverse=True):
-            tracks = sp.album_tracks(album["id"])
-            for t in tracks["items"]:
-                name = t.get("name", "")
-                if name and name.lower() not in seen and not _live_pat.search(name):
-                    songs.append(name)
-                    seen.add(name.lower())
-            if len(songs) >= needed:
-                break
+    # Neueste Alben/Singles (gecacht, ohne spotipy-Retries)
+    releases, _complete = _fetch_recent_tracks(env, artist_id, albums_n=5)
+    songs = []
+    seen = {s.lower() for s in already}
+    for t in releases:
+        name = t.get("name", "")
+        if name and name.lower() not in seen and not _live_pat.search(name):
+            songs.append(name)
+            seen.add(name.lower())
+        if len(songs) >= needed:
+            break
 
-        return jsonify({"songs": songs[:needed]})
-    except Exception as e:
-        return jsonify({"songs": [], "error": str(e)})
+    return jsonify({"songs": songs[:needed]})
 
 
 @app.route("/create_playlist", methods=["POST"])
@@ -2097,7 +2645,7 @@ def generate_cover():
             _gc3 = _genai_sdk3.Client(api_key=gemini_key)
             _gemini_tick()
             _resp = _gc3.models.generate_content(
-                model="gemini-2.0-flash-lite",
+                model="gemini-3.5-flash-lite",
                 contents=(
                     f"Create a short Stable Diffusion image prompt (max 60 words) for a dark Spotify playlist cover. "
                     f"The playlist is about: {subject}. "
@@ -2117,24 +2665,49 @@ def generate_cover():
             f"no text, no letters, no words, no watermark"
         )
 
+    image_bytes = None
     try:
         import urllib.request
         import urllib.parse
         encoded_prompt = urllib.parse.quote(prompt)
         url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=640&height=640&nologo=true&seed={hash(playlist_name) % 9999}"
-        req = urllib.request.Request(url, headers={"User-Agent": "Concertify/1.0"})
-        with urllib.request.urlopen(req, timeout=60) as resp:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Concertify/1.0"})
+        with urllib.request.urlopen(req, timeout=25) as resp:
             image_bytes = resp.read()
-        if not image_bytes:
-            return jsonify({"error": "Pollinations hat kein Bild zurückgegeben"})
-    except Exception as e:
-        return jsonify({"error": f"Bild-Generierung Fehler: {e}"})
+    except Exception:
+        image_bytes = None
+
+    # Fallback falls Pollinations 503/Timeout liefert: Künstler-/Album-Cover oder lokales Konzert-Cover erzeugen
+    if not image_bytes:
+        try:
+            import requests as _req_fb
+            q_artist = (band_name or (artists[0]["name"] if artists and isinstance(artists[0], dict) else (artists[0] if artists else "")) or playlist_name.split("—")[0].split("–")[0]).strip()
+            for ep, field in [("artist", "picture_xl"), ("album", "cover_xl")]:
+                if image_bytes:
+                    break
+                r_dz = _req_fb.get(f"https://api.deezer.com/search/{ep}", params={"q": q_artist, "limit": 1}, timeout=6)
+                for item in r_dz.json().get("data", []):
+                    img_url = item.get(field)
+                    if img_url:
+                        r_img = _req_fb.get(img_url, timeout=10)
+                        if r_img.status_code == 200 and r_img.content:
+                            image_bytes = r_img.content
+                            break
+        except Exception:
+            pass
 
     # Compress to JPEG < 256 KB for Spotify
     try:
-        from PIL import Image
-        img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-        img = img.resize((640, 640), Image.LANCZOS)
+        from PIL import Image, ImageDraw, ImageOps
+        if image_bytes:
+            img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+            img = ImageOps.fit(img, (640, 640), Image.LANCZOS)
+        else:
+            img = Image.new("RGB", (640, 640), (14, 18, 26))
+            draw = ImageDraw.Draw(img)
+            for y in range(640):
+                c = int(18 + (y / 640) * 36)
+                draw.line([(0, y), (640, y)], fill=(12, c, int(c * 0.8)))
         quality = 90
         while True:
             buf = io.BytesIO()
@@ -2156,6 +2729,7 @@ def generate_cover():
             redirect_uri=env.get("SPOTIFY_REDIRECT_URI", "http://127.0.0.1:8888/callback"),
             scope="playlist-modify-public playlist-modify-private ugc-image-upload",
             cache_path=str(BASE_DIR / ".cache"),
+            open_browser=False,
         ))
         sp.playlist_upload_cover_image(playlist_id, jpeg_b64)
         return jsonify({"ok": True})
@@ -2186,15 +2760,22 @@ def delete_playlist():
         return jsonify({"error": str(e)})
 
 
-def _make_spotify_oauth(env: dict):
-    """Baut SpotifyOAuth ohne Browser-Popup — hängt nie."""
+def _make_spotify_oauth(env: dict, use_fallback: bool = False):
+    """Baut SpotifyOAuth ohne Browser-Popup — unterstützt optional Client 2."""
     from spotipy.oauth2 import SpotifyOAuth
+    cid = env.get("SPOTIFY_CLIENT_ID", "")
+    sec = env.get("SPOTIFY_CLIENT_SECRET", "")
+    cache = BASE_DIR / ".cache"
+    if use_fallback and env.get("SPOTIFY_CLIENT2_ID") and env.get("SPOTIFY_CLIENT2_SECRET"):
+        cid = env.get("SPOTIFY_CLIENT2_ID", "")
+        sec = env.get("SPOTIFY_CLIENT2_SECRET", "")
+        cache = BASE_DIR / ".cache_client2"
     return SpotifyOAuth(
-        client_id=env.get("SPOTIFY_CLIENT_ID", ""),
-        client_secret=env.get("SPOTIFY_CLIENT_SECRET", ""),
+        client_id=cid,
+        client_secret=sec,
         redirect_uri=env.get("SPOTIFY_REDIRECT_URI", "http://127.0.0.1:8888/callback"),
-        scope=_SPOTIFY_SCOPE,
-        cache_path=str(BASE_DIR / ".cache"),
+        scope=_SPOTIFY_CORE_SCOPE,
+        cache_path=str(cache),
         open_browser=False,
     )
 
@@ -2211,7 +2792,7 @@ def _make_spotify_client(env: dict | None = None):
     token = auth.get_cached_token()   # refresh passiert hier automatisch wenn nötig
     if not token:
         raise RuntimeError("auth")
-    return Spotify(auth=token["access_token"], requests_timeout=8)
+    return Spotify(auth=token["access_token"], requests_timeout=8, retries=0)
 
 
 _SPOTIFY_CONNECT_REDIRECT = "http://127.0.0.1:5000/callback"
@@ -2250,19 +2831,16 @@ def spotify_connect():
     """Gibt die Spotify Auth-URL zurück. Callback kommt zu /callback."""
     env = dotenv_values(BASE_DIR / ".env")
     from spotipy.oauth2 import SpotifyOAuth
-    oauth_state = _secrets.token_urlsafe(16)
     auth = SpotifyOAuth(
         client_id=env.get("SPOTIFY_CLIENT_ID", ""),
         client_secret=env.get("SPOTIFY_CLIENT_SECRET", ""),
         redirect_uri=_SPOTIFY_CONNECT_REDIRECT,
         scope=_SPOTIFY_SCOPE,
-        state=oauth_state,
         cache_path=str(BASE_DIR / ".cache"),
         open_browser=False,
     )
     auth_url = auth.get_authorize_url()
     _spotify_connect_status["status"] = "pending"
-    _spotify_connect_status["state"] = oauth_state
     return jsonify({"status": "pending", "url": auth_url})
 
 
@@ -2271,15 +2849,9 @@ def spotify_callback():
     """Empfängt Spotify OAuth Callback, tauscht Code gegen Token."""
     code  = request.args.get("code")
     error = request.args.get("error")
-    state = request.args.get("state") or ""
-    expected_state = _spotify_connect_status.get("state") or ""
     if error or not code:
         _spotify_connect_status["status"] = "error"
-        safe_err = _html.escape(str(error or "missing code"))
-        return f"<h3>Spotify Auth fehlgeschlagen: {safe_err}</h3><p>Bitte schließe dieses Fenster.</p>", 400
-    if _spotify_connect_status.get("status") != "pending" or not expected_state or not _secrets.compare_digest(state, expected_state):
-        _spotify_connect_status["status"] = "error"
-        return "<h3>Ungültiger oder abgelaufener OAuth-State.</h3><p>Bitte schließe dieses Fenster.</p>", 403
+        return "<h3>Spotify Auth fehlgeschlagen: " + str(error) + "</h3><p>Bitte schließe dieses Fenster.</p>", 400
 
     env = dotenv_values(BASE_DIR / ".env")
     from spotipy.oauth2 import SpotifyOAuth
@@ -2294,7 +2866,6 @@ def spotify_callback():
     try:
         auth.get_access_token(code, as_dict=False, check_cache=False)
         _spotify_connect_status["status"] = "connected"
-        _spotify_connect_status["state"] = ""
         return """<html><body style="background:#121212;color:#1db954;font-family:sans-serif;text-align:center;padding:60px;">
             <h2>✅ Spotify verbunden!</h2>
             <p style="color:#888;">Dieses Fenster kann geschlossen werden.</p>
@@ -2302,7 +2873,7 @@ def spotify_callback():
         </body></html>"""
     except Exception as e:
         _spotify_connect_status["status"] = "error"
-        return f"<h3>Fehler: {_html.escape(str(e))}</h3>", 500
+        return f"<h3>Fehler: {e}</h3>", 500
 
 
 def _get_spotify_with_library_scope() -> tuple:
@@ -2404,6 +2975,7 @@ def follow_playlist():
 
 @app.route("/search_cover_images", methods=["POST"])
 def search_cover_images():
+    import re as _re
     env = dotenv_values(BASE_DIR / ".env")
     data = request.get_json() or {}
     query  = data.get("query", "").strip()
@@ -2412,29 +2984,89 @@ def search_cover_images():
         return jsonify({"error": "query erforderlich", "images": []})
 
     images = []
+    warnings = []
+    seen_tm_assets: set[str] = set()
 
-    # ── 1. Ticketmaster Event-Bilder (kein Credit-Limit) ─────────────
+    def _add_tm_image(img: dict) -> None:
+        url = (img.get("url") or "").strip()
+        if not url or img.get("fallback") or "/dam/c/" in url or url.endswith("_SOURCE"):
+            return
+        if img.get("width", 0) < 640:
+            return
+        m = _re.search(r"/dam/[^/]+/[^/]+/([0-9a-f\-]{16,})", url, flags=_re.I)
+        asset_key = m.group(1).lower() if m else url
+        if asset_key in seen_tm_assets or url in images:
+            return
+        seen_tm_assets.add(asset_key)
+        images.append(url)
+
+    # ── 1. Ticketmaster Event-Bilder (DE zuerst, dann global für Tour-Poster) ──
     tm_key = env.get("TICKETMASTER_API_KEY", "")
-    search_term = artist or query.split()[0]
+    search_term = artist or _re.sub(r"\s+(?:20\d{2}\s+)?tour poster.*$", "", query, flags=_re.I).strip()
+    search_term = _re.split(r"\s+[—–·]\s+", search_term)[0].strip()
+    search_term = _re.sub(r"\s+\d{2}\.\d{2}\.\d{4}.*$", "", search_term).strip()
+    search_term = _re.sub(r"\s+20\d{2}$", "", search_term).strip()
     if tm_key and search_term:
+        for _tm_params in (
+            {"apikey": tm_key, "keyword": search_term, "countryCode": "DE", "classificationName": "Music", "size": 5, "sort": "date,asc"},
+            {"apikey": tm_key, "keyword": search_term, "classificationName": "Music", "size": 10},
+        ):
+            if len(images) >= 4:
+                break
+            try:
+                import requests as _req
+                r = _req.get("https://app.ticketmaster.com/discovery/v2/events.json", params=_tm_params, timeout=8)
+                for event in r.json().get("_embedded", {}).get("events", []):
+                    for img in event.get("images", []):
+                        _add_tm_image(img)
+            except Exception:
+                pass
+
+    # ── 1b. Barclays Arena Hamburg Event-Poster (für AXS-Shows ohne TM-DE-Poster) ──
+    if search_term and len(images) < 6:
         try:
             import requests as _req
-            r = _req.get("https://app.ticketmaster.com/discovery/v2/events.json", params={
-                "apikey": tm_key, "keyword": search_term,
-                "countryCode": "DE", "classificationName": "Music",
-                "size": 5, "sort": "date,asc",
-            }, timeout=8)
-            for event in r.json().get("_embedded", {}).get("events", []):
-                for img in event.get("images", []):
-                    url = img.get("url", "")
-                    # nur quadratische oder breite Bilder (Tour-Poster)
-                    w, h = img.get("width", 0), img.get("height", 0)
-                    if url and url not in images and w >= 640:
-                        images.append(url)
+            from bs4 import BeautifulSoup
+            _slug = _re.sub(r"[^a-z0-9]+", "-", search_term.casefold()).strip("-")
+            if _slug:
+                _resp_ba = _req.get(
+                    f"https://www.barclays-arena.de/events/{_slug}",
+                    params={"keyword": search_term},
+                    timeout=8,
+                )
+                _ba_html = getattr(_resp_ba, "text", "") or ""
+                if getattr(_resp_ba, "status_code", 200) == 200 and "<html" in _ba_html.lower():
+                    _soup_ba = BeautifulSoup(_ba_html, "html.parser")
+                    _h1 = _soup_ba.find("h1")
+                    _og = _soup_ba.find("meta", property="og:image")
+                    _og_url = (_og.get("content") or "").strip() if _og else ""
+                    if (
+                        _h1
+                        and _h1.get_text(" ", strip=True).casefold() == search_term.casefold()
+                        and _og_url.startswith("http")
+                        and "meta_image" not in _og_url.lower()
+                    ):
+                        if _og_url not in images:
+                            images.insert(0, _og_url)
         except Exception:
             pass
 
-    # ── 2. Tavily (nur wenn Credits vorhanden) ────────────────────────
+    # Künstlerbilder bleiben verfügbar, wenn keine aktuellen Events gefunden werden.
+    if tm_key and search_term and len(images) < 4:
+        try:
+            import requests as _req
+            r = _req.get("https://app.ticketmaster.com/discovery/v2/attractions.json", params={
+                "apikey": tm_key, "keyword": search_term,
+                "classificationName": "Music", "size": 5,
+            }, timeout=8)
+            for attraction in r.json().get("_embedded", {}).get("attractions", []):
+                if attraction.get("name", "").casefold() != search_term.casefold():
+                    continue
+                for img in attraction.get("images", []):
+                    _add_tm_image(img)
+        except Exception:
+            pass
+
     # ── 2. Serper.dev Google Image Search ────────────────────────────
     serper_key = env.get("SERPER_API_KEY", "")
     if serper_key and len(images) < 4:
@@ -2444,14 +3076,17 @@ def search_cover_images():
                 headers={"X-API-KEY": serper_key, "Content-Type": "application/json"},
                 json={"q": query or f"{artist} 2026 tour poster concert", "num": 8},
                 timeout=10)
-            for item in r.json().get("images", []):
-                url = item.get("imageUrl", "")
-                if url and url not in images:
-                    images.append(url)
+            result = r.json()
+            if r.status_code >= 400:
+                warnings.append("Serper-Bildsuche derzeit nicht verfügbar (Kontingent oder API-Fehler).")
+            else:
+                for item in result.get("images", []):
+                    url = item.get("imageUrl", "")
+                    if url and url not in images:
+                        images.append(url)
         except Exception:
-            pass
+            warnings.append("Serper-Bildsuche derzeit nicht erreichbar.")
 
-    tavily_warning = None
     tavily_key = env.get("TAVILY_API_KEY", "")
     if tavily_key and len(images) < 4:
         try:
@@ -2464,25 +3099,93 @@ def search_cover_images():
                 "max_results": 5,
             }, timeout=15)
             rj = resp.json()
-            if resp.status_code in (402, 429) or "quota" in str(rj).lower() or "credit" in str(rj).lower():
-                tavily_warning = "Tavily-Credits erschöpft — nur Ticketmaster-Bilder verfügbar."
+            if resp.status_code in (402, 429, 432) or any(
+                word in str(rj).lower() for word in ("quota", "credit", "usage limit")
+            ):
+                warnings.append("Tavily-Bildsuche derzeit ohne freie Anfragen.")
+            elif resp.status_code >= 400:
+                warnings.append("Tavily-Bildsuche derzeit nicht verfügbar.")
             else:
                 for url in rj.get("images", []):
-                    if url not in images:
+                    if url and url not in images:
+                        images.append(url)
+        except Exception:
+            warnings.append("Tavily-Bildsuche derzeit nicht erreichbar.")
+
+    # ── 3. Deezer Künstler- & Album-Cover Fallback (kostenfrei, kein API-Key) ──
+    if search_term and len(images) < 6:
+        try:
+            import requests as _req
+            for ep, field in [("artist", "picture_xl"), ("album", "cover_xl")]:
+                if len(images) >= 8:
+                    break
+                r_dz = _req.get(
+                    f"https://api.deezer.com/search/{ep}",
+                    params={"q": search_term, "keyword": search_term, "limit": 5},
+                    timeout=6,
+                )
+                for item in r_dz.json().get("data", []):
+                    if ep == "artist" and item.get("name", "").casefold() != search_term.casefold():
+                        continue
+                    if ep == "album":
+                        art_name = (item.get("artist") or {}).get("name", "")
+                        if art_name and art_name.casefold() != search_term.casefold():
+                            continue
+                    url = (item.get(field) or "").strip()
+                    if url and url not in images:
                         images.append(url)
         except Exception:
             pass
 
     return jsonify({
         "images": images[:8],
-        "warning": tavily_warning,
+        "warning": " ".join(warnings) or None,
         "sources": {"ticketmaster": bool(tm_key)},
     })
 
 
+def _prepare_cover_jpeg(image_bytes: bytes) -> tuple[str, int]:
+    """Bild quadratisch auf 640x640 JPEG (<= 250 KB) bringen.
+
+    Gibt (base64-JPEG, Byte-Groesse) zurueck. Braucht Pillow (requirements.txt):
+    ohne Pillow scheiterten Bild-Upload (Strg+V/Datei) und KI-Cover mit
+    "No module named 'PIL'" (belegt 12.12.2026).
+    """
+    import base64
+    import io
+    from PIL import Image, ImageOps
+    img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+    img = ImageOps.fit(img, (640, 640), Image.LANCZOS)
+    quality = 90
+    while True:
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=quality)
+        if buf.tell() <= 250_000 or quality <= 30:
+            break
+        quality -= 10
+    raw = buf.getvalue()
+    return base64.b64encode(raw).decode(), len(raw)
+
+
+def _encode_and_upload_cover(env: dict, playlist_id: str, image_bytes: bytes) -> str:
+    """Konvertiert Bildbytes quadratisch auf 640x640 JPEG (<= 250 KB) und lädt sie als Spotify-Cover hoch."""
+    jpeg_b64, _size = _prepare_cover_jpeg(image_bytes)
+    from spotipy import Spotify
+    from spotipy.oauth2 import SpotifyOAuth
+    sp = Spotify(auth_manager=SpotifyOAuth(
+        client_id=env.get("SPOTIFY_CLIENT_ID", ""),
+        client_secret=env.get("SPOTIFY_CLIENT_SECRET", ""),
+        redirect_uri=env.get("SPOTIFY_REDIRECT_URI", "http://127.0.0.1:8888/callback"),
+        scope="ugc-image-upload",
+        cache_path=str(BASE_DIR / ".cache"),
+        open_browser=False,
+    ))
+    sp.playlist_upload_cover_image(playlist_id, jpeg_b64)
+    return f"data:image/jpeg;base64,{jpeg_b64}"
+
+
 @app.route("/apply_cover_url", methods=["POST"])
 def apply_cover_url():
-    import base64, io
     env = dotenv_values(BASE_DIR / ".env")
     data = request.get_json() or {}
     playlist_id = data.get("playlist_id", "").strip()
@@ -2493,31 +3196,47 @@ def apply_cover_url():
         return jsonify({"error": "Ungueltige URL"})
     try:
         import urllib.request
-        req = urllib.request.Request(image_url, headers={"User-Agent": "Concertify/1.0"})
+        req = urllib.request.Request(
+            image_url,
+            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Concertify/1.0"},
+        )
         with urllib.request.urlopen(req, timeout=30) as resp:
             image_bytes = resp.read()
-        from PIL import Image
-        img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-        img = img.resize((640, 640), Image.LANCZOS)
-        quality = 90
-        while True:
-            buf = io.BytesIO()
-            img.save(buf, format="JPEG", quality=quality)
-            if buf.tell() <= 250_000 or quality <= 30:
-                break
-            quality -= 10
-        jpeg_b64 = base64.b64encode(buf.getvalue()).decode()
-        from spotipy import Spotify
-        from spotipy.oauth2 import SpotifyOAuth
-        sp = Spotify(auth_manager=SpotifyOAuth(
-            client_id=env.get("SPOTIFY_CLIENT_ID", ""),
-            client_secret=env.get("SPOTIFY_CLIENT_SECRET", ""),
-            redirect_uri=env.get("SPOTIFY_REDIRECT_URI", "http://127.0.0.1:8888/callback"),
-            scope="ugc-image-upload",
-            cache_path=str(BASE_DIR / ".cache"),
-        ))
-        sp.playlist_upload_cover_image(playlist_id, jpeg_b64)
-        return jsonify({"ok": True})
+        preview = _encode_and_upload_cover(env, playlist_id, image_bytes)
+        return jsonify({"ok": True, "preview": preview})
+    except Exception as e:
+        return jsonify({"error": str(e)})
+
+
+@app.route("/upload_cover_image", methods=["POST"])
+def upload_cover_image():
+    """Nimmt ein per Strg+V eingefügtes oder hochgeladenes Bild (Data-URL oder Multipart) an und setzt es als Spotify-Cover."""
+    import base64
+    env = dotenv_values(BASE_DIR / ".env")
+    playlist_id = ""
+    image_bytes = b""
+
+    if request.files and "file" in request.files:
+        playlist_id = (request.form.get("playlist_id") or "").strip()
+        image_bytes = request.files["file"].read()
+    else:
+        data = request.get_json(silent=True) or {}
+        playlist_id = (data.get("playlist_id") or "").strip()
+        raw = (data.get("image_data") or "").strip()
+        if raw.startswith("data:") and "," in raw:
+            raw = raw.split(",", 1)[1]
+        if raw:
+            try:
+                image_bytes = base64.b64decode(raw)
+            except Exception:
+                return jsonify({"error": "Ungültige Bilddaten"})
+
+    if not playlist_id or not image_bytes:
+        return jsonify({"error": "playlist_id und Bild erforderlich"})
+
+    try:
+        preview = _encode_and_upload_cover(env, playlist_id, image_bytes)
+        return jsonify({"ok": True, "preview": preview})
     except Exception as e:
         return jsonify({"error": str(e)})
 
@@ -2630,6 +3349,20 @@ def get_tour_options():
     artist = request.args.get("artist", "").strip()
     if not artist:
         return jsonify({"active_tour": None, "past_tours": [], "total_shows": 0})
+
+    _sl_health = _api_health.get("setlist", {})
+    _sl_blocked = not _sl_health.get("ok", True) and _sl_health.get("ok") is not None
+    _sl_retry_secs = _sl_health.get("retry_after", 0)
+    _sl_remaining = _sl_health.get("checked", 0) + _sl_retry_secs - int(_time.time())
+    if _sl_blocked and _sl_retry_secs and _sl_remaining > 0:
+        return jsonify({
+            "active_tour": None,
+            "past_tours": [],
+            "total_shows": 0,
+            "error": "rate_limited",
+            "retry_after": _sl_remaining,
+        })
+
     env = dotenv_values(BASE_DIR / ".env")
     setlistfm = env.get("SETLISTFM_API_KEY", "")
     if not setlistfm:
@@ -2640,12 +3373,16 @@ def get_tour_options():
         return jsonify(client.get_tour_options(artist))
     except RuntimeError as e:
         if "rate_limited" in str(e):
-            # Retry-After-Wert (Sekunden) uebernehmen; fehlt/unknown -> bis Mitternacht.
-            _retry = _seconds_until_midnight_utc()
+            # Retry-After-Wert (Sekunden) uebernehmen; fehlt/unknown -> 3s (Burst) bzw. Mitternacht bei Quota.
+            err_str = str(e)
             import re as _re2
-            m = _re2.search(r"rate_limited:(\d+)", str(e))
+            m = _re2.search(r"rate_limited:(\d+)", err_str)
             if m:
                 _retry = int(m.group(1))
+            elif "quota" in err_str:
+                _retry = _seconds_until_midnight_utc()
+            else:
+                _retry = 3
             _update_api_health("setlist", False, error="rate_limited", retry_after=_retry)
             return jsonify({"active_tour": None, "past_tours": [], "total_shows": 0, "error": "rate_limited", "retry_after": _retry})
         return jsonify({"active_tour": None, "past_tours": [], "total_shows": 0})
@@ -2665,7 +3402,7 @@ def gemini_status():
     try:
         from google import genai as _genai_sdk4
         _gc4 = _genai_sdk4.Client(api_key=gemini_key)
-        _gc4.models.generate_content(model="gemini-2.0-flash-lite", contents="Hi")
+        _gc4.models.generate_content(model="gemini-3.5-flash-lite", contents="Hi")
         _gemini_tick()
         with _gemini_counter_lock:
             count = _gemini_counter["count"]
@@ -2737,28 +3474,60 @@ def search_support_acts():
         except Exception:
             pass
 
+    # Die Barclays Arena veröffentlicht das Line-up auch für AXS-Shows,
+    # die in Ticketmaster nicht auftauchen.
+    if not results and date and "barclays arena" in venue.casefold():
+        try:
+            import re as _re
+            import requests as _req
+            from bs4 import BeautifulSoup
+
+            slug = _re.sub(r"[^a-z0-9]+", "-", artist.casefold()).strip("-")
+            event_date = _re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", date)
+            if slug and event_date:
+                response = _req.get(f"https://www.barclays-arena.de/events/{slug}", timeout=8)
+                response.raise_for_status()
+                page = BeautifulSoup(response.text, "html.parser")
+                page_artist = page.find("h1")
+                display_date = f"{event_date[3]}.{event_date[2]}.{event_date[1]}"
+                if (page_artist and page_artist.get_text(" ", strip=True).casefold() == artist.casefold()
+                        and display_date in page.get_text(" ", strip=True)):
+                    for heading in page.find_all("strong"):
+                        if "support-acts" not in heading.get_text(" ", strip=True).casefold():
+                            continue
+                        lineup = heading.find_parent("p")
+                        lineup = lineup.find_next_sibling() if lineup else None
+                        if lineup and lineup.name == "ul":
+                            for item in lineup.find_all("li", recursive=False):
+                                name = item.get_text(" ", strip=True).split(":", 1)[0].strip()
+                                if name and len(name) <= 60 and name.casefold() not in seen:
+                                    seen.add(name.casefold())
+                                    results.append(name)
+                        break
+        except Exception:
+            pass
+
     # Tavily-Fallback wenn TM nichts liefert
     tavily_key = env.get("TAVILY_API_KEY")
     if tavily_key and not results:
         try:
             from tavily import TavilyClient
+            from support_act_search import extract_support_acts
             tc = TavilyClient(api_key=tavily_key)
             year = date[:4] if date else "2026"
             location = venue or "Hamburg"
             query = f'"{artist}" support act Vorband opener {location} {year}'
             search_resp = tc.search(query=query, max_results=5, search_depth="basic")
-            import re as _re2
+            # Gleiche getestete Extraktion wie beim Serper-Fallback (Praefix-Muster
+            # "support act / special guest / supported by / Vorband / Vorgruppe" +
+            # Grossschreibungs-Heuristik) statt der frueheren Inline-Heuristik, die
+            # Namen am ":" abschnitt und "Vorband" gar nicht kannte.
             for r in search_resp.get("results", []):
-                content = r.get("content", "") + " " + r.get("title", "")
-                # Einfache Heuristik: Zeilen die "support" oder "opener" nahe am Text enthalten
-                for line in content.splitlines():
-                    line = line.strip()
-                    if any(k in line.lower() for k in ("support", "opener", "vorband", "special guest")):
-                        # Versuche Künstlernamen aus der Zeile zu extrahieren
-                        cleaned = _re2.sub(r'[:\-–|].*$', '', line).strip()
-                        if 2 < len(cleaned) < 60 and cleaned.lower() not in seen:
-                            seen.add(cleaned.lower())
-                            results.append(cleaned)
+                content = (r.get("title", "") or "") + ". " + (r.get("content", "") or "")
+                for name in extract_support_acts(content, exclude=seen):
+                    if name.lower() not in seen:
+                        seen.add(name.lower())
+                        results.append(name)
         except Exception:
             pass
 
@@ -2888,90 +3657,86 @@ def reorder_songs_route():
     return jsonify({"ok": True})
 
 
-# -- Setlist-Snapshots --
+def _spotify_fallback_songs(artist: str, env: dict, already: set, base_dir: Path) -> dict:
+    """Resilienter Fallback: Releases via Spotify API wenn Setlist.fm leer oder blockiert ist.
 
-@app.route("/snapshots/create", methods=["POST"])
-def snapshots_create():
-    """Speichert den aktuellen Setlist-Zustand eines Kuenstlers als benannten Snapshot."""
-    data   = request.get_json(force=True) or {}
-    artist = data.get("artist", "").strip()
-    name   = data.get("name", "").strip()
-    if not artist or not name:
-        return jsonify({"ok": False, "error": "missing fields"})
+    Artist-ID: zuerst Suche (falls frei), sonst Wochen-Cache der gefolgten
+    Kuenstler (kein /search noetig). Tracks: neueste Alben/Singles —
+    /top-tracks ist fuer neue Spotify-Apps gesperrt (403).
+    """
+    try:
+        # Zuerst die ID des GEFOLGTEN Kuenstlers nehmen (Wochen-Cache aus
+        # /me/following). Eine blosse Namenssuche holt bei Doppelnamen sonst den
+        # falschen Act (z. B. die Dance-"Poppy" statt der gefolgten Metal-Poppy).
+        artist_id = _artist_id_for(env, artist)
 
-    cd    = _load_concert_data()
-    entry = cd.get("setlist_data", {}).get(artist)
-    if entry is None:
-        return jsonify({"ok": False, "error": "unknown artist"})
+        if not artist_id:
+            data = _spotify_get_json(
+                env, "search", {"q": f'artist:"{artist}"', "type": "artist", "limit": 1}
+            )
+            items = (data or {}).get("artists", {}).get("items", [])
+            if items:
+                artist_id = items[0]["id"]
 
-    sid, err = _snapshot_service().create_snapshot(artist, name, entry)
-    if err:
-        return jsonify({"ok": False, "error": err})
-    return jsonify({"ok": True, "id": sid})
+        top_tracks = []
+        if artist_id:
+            top_tracks, _complete = _fetch_recent_tracks(env, artist_id)
 
+        if not top_tracks:
+            # Letzter Versuch: Track-Suche (falls /search wieder frei ist)
+            data = _spotify_get_json(
+                env, "search", {"q": f'artist:"{artist}"', "type": "track", "limit": 10}
+            )
+            top_tracks = (data or {}).get("tracks", {}).get("items", [])
 
-@app.route("/snapshots/list", methods=["GET"])
-def snapshots_list():
-    """Listet alle Snapshots eines Kuenstlers (id, name, created_at)."""
-    artist = request.args.get("artist", "").strip()
-    if not artist:
-        return jsonify({"ok": False, "error": "missing artist", "snapshots": []})
-    return jsonify({"ok": True, "snapshots": _snapshot_service().list_snapshots(artist)})
+        if top_tracks:
+            _cd_file = base_dir / "concert_data.json"
+            _cd = json.loads(_cd_file.read_text(encoding="utf-8")) if _cd_file.exists() else {}
+            sl_entry = _cd.setdefault("setlist_data", {}).setdefault(artist, {})
 
+            scores_map = {}
+            badges_map = {}
+            uris_map = {}
+            valid_songs = []
 
-@app.route("/snapshots/is_saved", methods=["GET"])
-def snapshots_is_saved():
-    """Prueft, ob die aktuelle Songliste eines Kuenstlers bereits gesichert ist."""
-    artist = request.args.get("artist", "").strip()
-    if not artist:
-        return jsonify({"ok": False, "error": "missing artist", "saved": False})
-    cd = _load_concert_data()
-    titles = cd.get("setlist_data", {}).get(artist, {}).get("setlist_titles", [])
-    saved  = _snapshot_service().is_current_saved(artist, titles)
-    return jsonify({"ok": True, "saved": saved})
+            for track in top_tracks:
+                if len(valid_songs) >= 20:
+                    break  # Karte nicht fluten — Recent-Releases reichen fuer den Fallback
+                name = track.get("name", "")
+                if name and name not in already:
+                    valid_songs.append(name)
+                    scores_map[name] = 1.0
+                    badges_map[name] = "spotify"
+                    if track.get("uri"):
+                        uris_map[name] = track["uri"]
 
+            sl_entry["scores"] = {**sl_entry.get("scores", {}), **scores_map}
+            sl_entry["badges"] = {**sl_entry.get("badges", {}), **badges_map}
+            sl_entry["spotify_uris"] = {**sl_entry.get("spotify_uris", {}), **uris_map}
+            sl_entry["set_type"] = "Spotify Top-10"
+            _save_concert_data(_cd)
 
-@app.route("/snapshots/restore", methods=["POST"])
-def snapshots_restore():
-    """Stellt einen Snapshot wieder her (ueberschreibt setlist_data[artist])."""
-    data = request.get_json(force=True) or {}
-    sid  = data.get("id")
-    if sid is None:
-        return jsonify({"ok": False, "error": "missing id"})
+            return {
+                "songs": valid_songs,
+                "scores": scores_map,
+                "badges": badges_map,
+                "uris": uris_map,
+                "sources": ["spotify_fallback"],
+                "from_cache": False,
+                "set_type": "Spotify Top-10",
+                "is_festival": False,
+                "positions": {},
+                "positions_hist": {},
+                "play_counts": {},
+                "concerts_analyzed": 1,
+            }
+    except Exception as e:
+        print(f"      spotify_fallback_songs error: {e}")
 
-    artist, payload, err = _snapshot_service().get_restore_payload(int(sid))
-    if err:
-        return jsonify({"ok": False, "error": err})
-
-    cd = _load_concert_data()
-    cd.setdefault("setlist_data", {}).setdefault(artist, {})
-    from services.snapshot_service import apply_snapshot_payload
-    apply_snapshot_payload(cd["setlist_data"][artist], payload)
-    _save_concert_data(cd)
-    return jsonify({"ok": True, "artist": artist})
-
-
-@app.route("/snapshots/rename", methods=["POST"])
-def snapshots_rename():
-    """Benennt einen Snapshot um."""
-    data = request.get_json(force=True) or {}
-    sid  = data.get("id")
-    name = data.get("name", "").strip()
-    if sid is None or not name:
-        return jsonify({"ok": False, "error": "missing fields"})
-    ok = _snapshot_service().rename_snapshot(int(sid), name)
-    return jsonify({"ok": ok})
-
-
-@app.route("/snapshots/delete", methods=["POST"])
-def snapshots_delete():
-    """Loescht einen Snapshot."""
-    data = request.get_json(force=True) or {}
-    sid  = data.get("id")
-    if sid is None:
-        return jsonify({"ok": False, "error": "missing id"})
-    ok = _snapshot_service().delete_snapshot(int(sid))
-    return jsonify({"ok": ok})
+    return {
+        "songs": [], "scores": {}, "badges": {}, "uris": {},
+        "sources": ["spotify_fallback"], "set_type": "Spotify Top-10",
+    }
 
 
 @app.route("/more_songs", methods=["POST"])
@@ -3039,6 +3804,10 @@ def more_songs():
     _cached_total    = _cached_sd.get("total_concerts_analyzed", 0)
     _cached_show     = _cached_sd.get("show_elements", [])   # Live-Show-Elemente ohne echten Spotify-Track
 
+    # Fallback-Option: Spotify Top-10 direkt abfragen (überspringt Setlist.fm & Cache)
+    if fallback == "spotify_top10":
+        return jsonify(_spotify_fallback_songs(artist, env, already, BASE_DIR))
+
     # ── Cache-First: wenn lokale Daten vorhanden, sofort zurückgeben ────────
     # Kein API-Call wenn Cache gefüllt ist — außer force=true
     force_refresh = data.get("force", False)
@@ -3052,6 +3821,8 @@ def more_songs():
                 _out = _in_m + _not_in_m
             else:
                 _out = _remaining
+            _cached_show = set(_cached_show) | {s for s in _out if is_show_element(s)}
+            _out = [s for s in _out if s not in _cached_show]
             # Festival-Flag: Artist nur in rip_artists → Festival-Set
             _cd_type2 = _cache_cd
             _in_hamburg2 = artist in _cd_type2.get("hamburg_artists", {})
@@ -3066,11 +3837,12 @@ def more_songs():
                 "from_cache":         True,
                 "is_festival":        _is_festival,
                 "set_type":           _cached_set_type,
+                "tour_name":          _cached_set_type if (_cached_set_type and not _cached_set_type.startswith("__")) else "",
                 "positions":          {s: _cached_pos[s] for s in _out if s in _cached_pos},
                 "positions_hist":     {s: _cached_hist[s] for s in _out if s in _cached_hist},
                 "play_counts":        {s: _cached_counts[s] for s in _out if s in _cached_counts},
                 "concerts_analyzed":  _cached_total,
-                "show_elements":      [s for s in _out if s in _cached_show],
+                "show_elements":      sorted(_cached_show),
             })
 
     # ── Mode-Pfad: geordnete Setlist (Abend-Tab + Mix-Tab mit Set-Typ) ───
@@ -3079,13 +3851,16 @@ def more_songs():
     effective_tour  = tour_name
     freq_threshold  = 0.0
     if tour_name == "__best_of__":
-        effective_tour = ""
+        effective_tour = "__best_of__"   # durchreichen -> get_setlist_ordered aktiviert Karriere-Modus
         freq_threshold = 0.25
         if not effective_mode:
             effective_mode = "concert"
     elif tour_name == "__festival__":
         effective_tour = ""
         effective_mode = "festival"
+    elif tour_name == "__concert__":
+        effective_tour = ""
+        effective_mode = "concert"
     elif tour_name and not tour_name.startswith("__"):
         if not effective_mode:
             effective_mode = "concert"
@@ -3099,87 +3874,7 @@ def more_songs():
 
     # Fallback-Option: Spotify Top-10 direkt abfragen (überspringt Setlist.fm)
     if fallback == "spotify_top10":
-        from spotify_client import SpotifyClient
-        spotify = SpotifyClient(
-            client_id=env.get("SPOTIFY_CLIENT_ID", ""),
-            client_secret=env.get("SPOTIFY_CLIENT_SECRET", ""),
-            redirect_uri=env.get("SPOTIFY_REDIRECT_URI", "http://127.0.0.1:8888/callback"),
-        )
-        
-        # 1. Künstler suchen
-        r = spotify.sp.search(q=f'artist:"{artist}"', type="artist", limit=1)
-        items = r.get("artists", {}).get("items", [])
-        if not items:
-            # Fallback loose search
-            r2 = spotify.sp.search(q=f'{artist}', type="artist", limit=1)
-            items = r2.get("artists", {}).get("items", [])
-        
-        top_tracks = []
-        if items:
-            artist_id = items[0]["id"]
-            top_tracks = spotify.get_artist_top_tracks(artist_id)
-            print(f"DEBUG app.py: get_artist_top_tracks for {artist_id} returned {len(top_tracks)} tracks")
-            
-        if not top_tracks:
-            # Fallback 1: Strikte Track-Suche nach dem Artist-Namen
-            r3 = spotify.sp.search(q=f'artist:"{artist}"', type="track", limit=10)
-            top_tracks = r3.get("tracks", {}).get("items", [])
-            print(f"DEBUG app.py: Fallback 1 strictly track search returned {len(top_tracks)} tracks")
-            
-        if not top_tracks:
-            # Fallback 2: Sehr lose Track-Suche (findet oft kleine/ungenaue Bands)
-            r4 = spotify.sp.search(q=f'{artist}', type="track", limit=10)
-            top_tracks = r4.get("tracks", {}).get("items", [])
-            print(f"DEBUG app.py: Fallback 2 loose track search returned {len(top_tracks)} tracks")
-
-        songs = [t.get("name") for t in top_tracks if t.get("name")]
-        print(f"DEBUG app.py: Final songs length: {len(songs)}")
-        
-        if top_tracks:
-            
-            # Format output so it acts like a setlist result
-            _cd_file = BASE_DIR / "concert_data.json"
-            _cd = json.loads(_cd_file.read_text(encoding="utf-8")) if _cd_file.exists() else {}
-            sl_entry = _cd.setdefault("setlist_data", {}).setdefault(artist, {})
-            
-            scores_map = {}
-            badges_map = {}
-            uris_map = {}
-            
-            # Create a fake setlist response based on spotify top 10
-            # Ensure it works for frontend
-            valid_songs = []
-            for track in top_tracks:
-                name = track.get("name", "")
-                if name and name not in already:
-                    valid_songs.append(name)
-                    scores_map[name] = 1.0
-                    badges_map[name] = "spotify"
-                    if track.get("uri"):
-                        uris_map[name] = track["uri"]
-                        
-            songs = valid_songs
-            
-            sl_entry["scores"] = {**sl_entry.get("scores", {}), **scores_map}
-            sl_entry["badges"] = {**sl_entry.get("badges", {}), **badges_map}
-            sl_entry["spotify_uris"] = {**sl_entry.get("spotify_uris", {}), **uris_map}
-            sl_entry["set_type"] = "Spotify Top-10"
-            _save_concert_data(_cd)
-            
-            return jsonify({
-                "songs":      songs,
-                "scores":     scores_map,
-                "badges":     badges_map,
-                "uris":       uris_map,
-                "sources":    ["spotify_fallback"],
-                "from_cache": False,
-                "set_type":   "Spotify Top-10",
-                "is_festival": False,
-                "positions":  {},
-                "positions_hist": {},
-                "play_counts": {},
-                "concerts_analyzed": 1,
-            })
+        return jsonify(_spotify_fallback_songs(artist, env, already, BASE_DIR))
 
     if (effective_mode or effective_tour) and setlistfm and fallback != "spotify_top10":
         try:
@@ -3206,19 +3901,68 @@ def more_songs():
                 song_badges[s] = "setlist"
                 scores[s]      = round(freq, 2)
 
-            songs = ordered_songs  # alle Tour-Songs, kein künstliches Limit im Abend-Tab
+            songs = list(ordered_songs)
 
-            # Speichern inkl. Positions + Encore
             _cd_file = BASE_DIR / "concert_data.json"
             _cd = json.loads(_cd_file.read_text(encoding="utf-8")) if _cd_file.exists() else {}
             sl_entry = _cd.setdefault("setlist_data", {}).setdefault(artist, {})
-            sl_entry["scores"]    = {**sl_entry.get("scores", {}),    **{s: scores[s] for s in songs}}
-            sl_entry["badges"]    = {**sl_entry.get("badges", {}),    **{s: song_badges[s] for s in songs}}
+            sl_uris = sl_entry.setdefault("spotify_uris", {})
+
+            # 70/30-Mix für 🎵 Konzert (geschätzt): ~70% Live-Klassiker + ~30% neueste Releases
+            if tour_name == "__concert__":
+                live_classics = ordered_songs[:12] if len(ordered_songs) > 12 else list(ordered_songs)
+                songs = list(live_classics)
+                try:
+                    from spotify_client import SpotifyClient
+                    spotify = SpotifyClient(
+                        client_id=env.get("SPOTIFY_CLIENT_ID", ""),
+                        client_secret=env.get("SPOTIFY_CLIENT_SECRET", ""),
+                        redirect_uri=env.get("SPOTIFY_REDIRECT_URI", "http://127.0.0.1:8888/callback"),
+                    )
+                    data_res = _spotify_get_json(
+                        env, "search", {"q": f'artist:"{artist}"', "type": "artist", "limit": 1}
+                    )
+                    items = (data_res or {}).get("artists", {}).get("items", [])
+                    artist_id = items[0]["id"] if items else _artist_id_for(env, artist)
+                    if artist_id:
+                        recent = spotify.get_recent_tracks(artist_id)
+                        classic_norms = {s.lower() for s in live_classics}
+                        for t in recent:
+                            t_name = t.get("name", "")
+                            if t_name and t_name.lower() not in classic_norms and t_name not in already:
+                                songs.append(t_name)
+                                song_badges[t_name] = "recent"
+                                scores[t_name] = 0.85
+                                if t.get("uri"):
+                                    sl_uris[t_name] = t["uri"]
+                                if len(songs) >= len(live_classics) + 4:
+                                    break
+                except Exception as _re_e:
+                    print(f"      recent tracks blend note: {_re_e}")
+
+            # Wenn setlist.fm keine Songs geliefert hat: Fallback auf Spotify Top-10
+            if not songs:
+                fb_res = _spotify_fallback_songs(artist, env, already, BASE_DIR)
+                if fb_res.get("songs"):
+                    return jsonify(fb_res)
+
+            # Speichern inkl. Positions + Encore
+            sl_entry["scores"]    = {**sl_entry.get("scores", {}),    **{s: scores.get(s, 0.5) for s in songs}}
+            sl_entry["badges"]    = {**sl_entry.get("badges", {}),    **{s: song_badges.get(s, "setlist") for s in songs}}
             sl_entry["positions"] = positions_map
             sl_entry["is_encore"] = is_encore_map
             sl_entry["play_counts"] = play_counts
             sl_entry["positions_hist"] = positions_hist
             sl_entry["total_concerts_analyzed"] = ordered_data.get("concerts_analyzed", 0)
+            sl_entry["show_elements"] = sorted(set(sl_entry.get("show_elements", [])) | set(ordered_data.get("show_elements", [])))
+            detected_tour = (
+                tour_name if (tour_name and not tour_name.startswith("__"))
+                else (ordered_data.get("tour_name", "") or (sl_entry.get("set_type", "") if not sl_entry.get("set_type", "").startswith("__") else ""))
+            )
+            if tour_name:
+                sl_entry["set_type"] = tour_name
+            elif detected_tour and not sl_entry.get("set_type"):
+                sl_entry["set_type"] = detected_tour
             _save_concert_data(_cd)
 
             # Sort using manual_order:
@@ -3232,32 +3976,34 @@ def more_songs():
 
             return jsonify({
                 "songs":      _sorted_songs,
-                "scores":     {s: scores[s] for s in _sorted_songs},
-                "badges":     {s: song_badges[s] for s in songs},
+                "scores":     {s: scores.get(s, 0.5) for s in _sorted_songs},
+                "badges":     {s: song_badges.get(s, "setlist") for s in _sorted_songs},
+                "uris":       {s: sl_uris[s] for s in _sorted_songs if s in sl_uris},
                 "positions":  positions_map,
                 "is_encore":  is_encore_map,
                 "tour_active": tour_active,
-                "mode_used":  effective_mode,
+                "tour_name":  detected_tour,
+                "tour_not_started": bool(ordered_data.get("tour_not_started", False)),
+                "mode_used":  ordered_data.get("mode_used", effective_mode),
                 "concerts_analyzed": ordered_data.get("concerts_analyzed", 0),
                 "play_counts": play_counts,
                 "positions_hist": positions_hist,
+                "show_elements": ordered_data.get("show_elements", []),
             })
         except RuntimeError as _re:
             if "rate_limited" in str(_re):
-                # Rate-Limit IMMER registrieren (auch wenn gleich der Cache greift),
-                # damit _sl_blocked folgende Calls — inkl. force:true — im
-                # Retry-Fenster ueberspringt und setlist.fm nicht weiter anstoesst.
                 err_str = str(_re)
-                _retry = _seconds_until_midnight_utc()
                 import re as _re2
                 m = _re2.search(r"rate_limited:(\d+)", err_str)
                 if m:
                     _retry = int(m.group(1))
+                elif "quota" in err_str:
+                    _retry = _seconds_until_midnight_utc()
+                else:
+                    _retry = 3
                 _update_api_health("setlist", False, error="rate_limited", retry_after=_retry)
                 # Dann Cache nutzen, falls vorhanden
                 if _cached_list and _cached_sc:
-                    # _remaining lokal berechnen — im Force-Refresh-Pfad wurde es
-                    # oben nie gesetzt (sonst UnboundLocalError beim Rate-Limit).
                     _remaining = [s for s in _cached_list if s not in already]
                     if _remaining:
                         _manual_order = _cached_sd.get("manual_order", [])
@@ -3279,6 +4025,12 @@ def more_songs():
                             "error": "rate_limited",
                             "retry_after": _retry,
                         })
+                # Resilienter Fallback: wenn kein Cache da ist, Spotify Top-10 liefern
+                fb_res = _spotify_fallback_songs(artist, env, already, BASE_DIR)
+                if fb_res.get("songs"):
+                    fb_res["warning"] = "setlist_rate_limited"
+                    fb_res["retry_after"] = _retry
+                    return jsonify(fb_res)
                 return jsonify({"error": "rate_limited", "songs": [], "scores": {}, "badges": {}, "retry_after": _retry})
             print(f"      more_songs mode error: {_re}")
         except Exception as _me:
@@ -3291,7 +4043,7 @@ def more_songs():
         # Vorberechnete Setlist direkt liefern (kein API-Call nötig)
         _remaining = [s for s in _cached_list if s not in already]
         if len(_remaining) >= min(needed, 3):
-            _out = _remaining
+            _out = [s for s in _remaining if not is_show_element(s) and s not in _cached_show]
             resp_data = {
                 "songs":   _out,
                 "scores":  {s: _cached_sc.get(s, 0.5) for s in _out},
@@ -3301,6 +4053,7 @@ def more_songs():
                 "play_counts": {s: _cached_counts[s] for s in _out if s in _cached_counts},
                 "positions_hist": {s: _cached_hist[s] for s in _out if s in _cached_hist},
                 "concerts_analyzed": _cached_total,
+                "show_elements": sorted(set(_cached_show) | {s for s in _remaining if is_show_element(s)}),
             }
             if _sl_blocked:
                 resp_data["error"] = "rate_limited"
@@ -3330,11 +4083,14 @@ def more_songs():
             # Rate-Limit auch hier registrieren, damit _sl_blocked greift.
             if "rate_limited" in str(_re):
                 err_str = str(_re)
-                _retry = _seconds_until_midnight_utc()
                 import re as _re2
                 m = _re2.search(r"rate_limited:(\d+)", err_str)
                 if m:
                     _retry = int(m.group(1))
+                elif "quota" in err_str:
+                    _retry = _seconds_until_midnight_utc()
+                else:
+                    _retry = 3
                 _update_api_health("setlist", False, error="rate_limited", retry_after=_retry)
         except Exception:
             pass
@@ -3344,18 +4100,23 @@ def more_songs():
     tavily_key = env.get("TAVILY_API_KEY", "")
 
     def _merge_ai_result(result: dict, source_label: str):
+        # Webseiten-Fragmente aussortieren, bevor sie als Songs in die Daten
+        # wandern ("Set Times:", "Doors: 6:30 PM", "Dec 1 2026", "Play Video", ...)
+        from song_title_filter import looks_like_song_title
+        incoming_titles = [s for s in result.get("setlist_titles", []) if looks_like_song_title(s)]
+        incoming_new    = [s for s in result.get("new_titles", []) if looks_like_song_title(s)]
         # Source-Tracking: jeden genannten Song zählen
-        for s in result.get("setlist_titles", []) + result.get("new_titles", []):
+        for s in incoming_titles + incoming_new:
             song_source_count[s.lower()] = song_source_count.get(s.lower(), 0) + 1
         seen = set(already) | {s.lower() for s in setlist_songs}
         added = 0
-        for s in result.get("setlist_titles", []):
+        for s in incoming_titles:
             if s.lower() not in seen:
                 setlist_songs.append(s)
                 seen.add(s.lower())
                 added += 1
         seen_new = {s.lower() for s in new_songs}
-        for s in result.get("new_titles", []):
+        for s in incoming_new:
             if s.lower() not in seen and s.lower() not in seen_new:
                 new_songs.append(s)
                 seen_new.add(s.lower())
@@ -3580,5 +4341,4 @@ if __name__ == "__main__":
     # Browser nach kurzem Delay öffnen (Server braucht einen Moment)
     threading.Timer(1.2, lambda: webbrowser.open("http://localhost:5000")).start()
 
-    host = os.getenv("CONCERTIFY_HOST", "127.0.0.1")
-    app.run(host=host, port=5000, debug=False)
+    app.run(host="0.0.0.0", port=5000, debug=False)

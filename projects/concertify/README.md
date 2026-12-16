@@ -9,17 +9,17 @@ and Gemini APIs · pytest
 
 ## Architecture & Structure
 
-Concertify started in April 2026 as a fast-moving prototype and is being migrated to a **5-layer architecture** using the [Dual Engineering System](docs/dual_engineering_system.md) (an *Architect* role for clean boundaries and a *Guardian* role for risk and regression checks). The migration is unfinished: `app.py` still holds 66 of the 76 routes and 6 `global` statements. At the project root sits only `app.py` (the Flask web entry point); all domain models, repositories, services, HTTP blueprints, and external API clients live in dedicated layers:
+Concertify started in April 2026 as a fast-moving prototype and is being migrated to a **5-layer architecture** using the [Dual Engineering System](docs/dual_engineering_system.md) (an *Architect* role for clean boundaries and a *Guardian* role for risk and regression checks). The migration is unfinished: `concertify.py` still holds 63 of the 80 routes and 6 `global` statements (17 routes moved into blueprints). At the project root sits `concertify.py` (the Flask web entry point); domain models, repositories, services, HTTP blueprints, and external API clients live in dedicated layers:
 
 | Layer | Folder | Responsibility |
 |---|---|---|
-| Entry point | `app.py`, `templates/` | Flask web server (`127.0.0.1:5000`), SSE streaming endpoints, UI template |
-| Domain | `domain/` | Plain data models (`artist.py`, `concert.py`, `setlist.py`, `song.py`, `saved_playlist.py`), no framework |
+| Entry point | `concertify.py`, `templates/` | Flask web server (`127.0.0.1:5000`), SSE streaming endpoints, UI template |
+| Domain | `domain/` | Plain data models (`artist.py`, `concert.py`, `setlist.py`, `song.py`, `saved_playlist.py`, `show_elements.py`), no framework |
 | Repositories | `repositories/`, `db/` | Persistence behind interfaces: `json_repo.py` for concert data, `snapshot_repository.py` + SQLite (`db/connection.py`) for setlist snapshots |
-| Services | `services/` | Business logic & runners: playlist import/save, setlist & snapshot services, song state, support-act order & search, artist matcher, festival year rollover, and background runners (`fetch_data.py`, `main.py`, `preview_run.py`) |
-| Routes | `routes/` | Flask blueprints (`playlists.py`, `songs.py`, `imports.py` under `/api/v2/...`) |
-| External | `external/` | Third-party API clients (`spotify_client.py`, `setlist_client.py`, `ticketmaster_client.py`, `eventim_client.py`, `songkick_client.py`, `festival_client.py`, `rock_im_park.py`, `tavily_*`, `gemini_*`, `claude_*`, `serper_*`) and quota guard (`setlistfm_quota.py`) |
-| Tests | `tests/` | Mirrored unit and integration test suites (`193 passed, 2 skipped`) |
+| Services | `services/` | Business logic & runners: concert ingest (`concert_ingest_service.py`), blacklist (`blacklist_service.py`), playlist import/save, setlist & snapshot services, song state, support-act order & search, artist matcher, festival year rollover, and background runners (`fetch_data.py`, `main.py`, `preview_run.py`) |
+| Routes | `routes/` | Flask blueprints (`playlists.py`, `songs.py`, `imports.py`, `snapshots.py` under `/api/v2/...`) |
+| External | `external/` | Third-party API clients (`spotify_client.py`, `setlist_client.py`, `ticketmaster_client.py`, `eventim_client.py`, `eventim_api_client.py`, `songkick_client.py`, `festival_client.py`, `rock_im_park.py`, `tavily_*`, `gemini_*`, `claude_*`, `serper_*`), song title filter (`song_title_filter.py`), and quota guard (`setlistfm_quota.py`) |
+| Tests | `tests/` | Mirrored Python unit/integration tests (`369 passed, 2 skipped`) and Node UI logic tests (`15 passed`) |
 
 ## Decisions
 
@@ -41,10 +41,11 @@ Concertify started in April 2026 as a fast-moving prototype and is being migrate
 pip install -r requirements.txt
 # create .env with SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, SPOTIFY_REDIRECT_URI,
 # TICKETMASTER_API_KEY, SETLISTFM_API_KEY, TAVILY_API_KEY, GEMINI_API_KEY, CONCERT_CITIES, ACTIVE_FESTIVALS
-python app.py      # http://127.0.0.1:5000
-pytest tests/      # 193 passed, 2 skipped; also run in CI
+python concertify.py    # http://127.0.0.1:5000
+pytest tests/           # 369 passed, 2 skipped; runs in CI
+node --test tests/*.test.cjs   # 15 passed; UI logic tests, run in CI
 ```
 
-Minimum dependency versions live in `requirements.txt` (last raised on 2026-11-19: Flask 3.1.3, lxml 6.1.3, requests 2.34.2, spotipy 2.26.0, python-dotenv 1.2.4).
+Minimum dependency versions live in `requirements.txt` (incl. `Flask>=3.1.3`, `requests>=2.34.2`, `spotipy>=2.26.0`, `beautifulsoup4>=4.15.0`, `anthropic>=2.14.0`, `Pillow>=10.0.0`).
 
 ← [Back to overview](../../README.md)

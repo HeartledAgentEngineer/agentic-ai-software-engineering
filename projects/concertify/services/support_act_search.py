@@ -23,6 +23,11 @@ _PREFIX_PATTERNS = [
     re.compile(r"(?i:support act[s]?)[\s:\-–]+(" + _NAME + r")"),
     re.compile(r"(?i:special guest[s]?)[\s:\-–]+(" + _NAME + r")"),
     re.compile(r"(?i:supported by)[\s:\-–]+(" + _NAME + r")"),
+    # Deutsche Konzertseiten nennen die Vorband explizit ("Vorband: Dynazty",
+    # "Als Vorgruppe Dynazty"). Ohne diese Muster lieferte die Tavily-Suche
+    # fuer deutsche Shows nichts (belegt 17.11.2026, Accept + Dynazty).
+    re.compile(r"(?i:vorband[s]?)[\s:\-–]+(" + _NAME + r")"),
+    re.compile(r"(?i:vorgruppe[n]?)[\s:\-–]+(" + _NAME + r")"),
 ]
 
 # Generische Woerter, die nach "support act"/"special guest" stehen koennen,

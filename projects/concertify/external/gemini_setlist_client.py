@@ -13,7 +13,7 @@ import requests
 
 
 _BASE = "https://generativelanguage.googleapis.com/v1beta/models"
-_MODEL = "gemini-2.0-flash-lite"
+_MODEL = "gemini-3.5-flash-lite"
 
 
 class GeminiSetlistClient:

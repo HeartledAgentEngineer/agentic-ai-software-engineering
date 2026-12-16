@@ -36,8 +36,7 @@ class Concert:
     """
 
     artist_name: str
-    date: datetime.date  # Modulqualifiziert, damit der Feldname `date`
-                         # in Methodensignaturen nicht den Typ ueberschattet.
+    date: datetime.date
     venue: str
     city: str
     festival: str | None = None

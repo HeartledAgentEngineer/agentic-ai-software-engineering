@@ -6,7 +6,7 @@ Frueher legte schon `import app` die Datei concertify.db an (Seiteneffekt beim
 Import: jeder Testlauf und jede CI-Kopie bekam eine DB-Datei).
 """
 
-import app as app_module
+import concertify as app_module
 
 
 def test_snapshot_db_entsteht_erst_beim_ersten_zugriff(tmp_path, monkeypatch):

@@ -48,3 +48,24 @@ def test_case_insensitive_prefix_but_name_must_be_capitalised():
 def test_empty_and_no_match():
     assert extract_support_acts("") == []
     assert extract_support_acts("Just a normal concert announcement.") == []
+
+
+# ── Deutsche Konzertseiten: "Vorband" / "Vorgruppe" ─────────────────────────
+# Hintergrund (belegt 17.11.2026): Die Tavily-Query sucht u.a. nach "Vorband",
+# aber die Muster kannten nur englische Begriffe. Fuer Accept + Dynazty (11.12.
+# Hamburg) lieferte die Support-Suche deshalb nichts.
+def test_vorband_pattern_deutsch():
+    assert extract_support_acts("Accept – Vorband: Dynazty") == ["Dynazty"]
+
+
+def test_vorband_ohne_doppelpunkt():
+    assert extract_support_acts("Vorband Dynazty bei der Show") == ["Dynazty"]
+
+
+def test_vorgruppe_pattern_deutsch():
+    assert extract_support_acts("Als Vorgruppe: Dynazty") == ["Dynazty"]
+
+
+def test_accept_dynazty_realfall():
+    txt = "Accept live in Hamburg 2026. Special guest: Dynazty. Tickets ab sofort."
+    assert extract_support_acts(txt, exclude={"Accept"}) == ["Dynazty"]

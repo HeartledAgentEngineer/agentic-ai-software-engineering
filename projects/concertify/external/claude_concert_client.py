@@ -5,11 +5,30 @@ Uses the Anthropic API with the web_search tool to find upcoming Hamburg
 concerts and match them against a list of followed Spotify artists.
 """
 
+import logging
 import os
 import re
 import time
 import anthropic
+from claude_setlist_client import (
+    _extract_web_search_errors,
+    classify_error,
+    tool_error_kind,
+)
 from matcher import normalise
+
+logger = logging.getLogger(__name__)
+
+MODEL = "claude-opus-4-6"
+WEB_SEARCH_TOOL_TYPE = "web_search_20260209"
+
+
+class _WerkzeugFehler(Exception):
+    """HTTP-200-Antwort mit web_search_tool_result_error."""
+
+    def __init__(self, codes: list[str]):
+        super().__init__(f"web_search error: {', '.join(codes)}")
+        self.kind = tool_error_kind(codes)
 
 
 class ClaudeConcertClient:
@@ -17,6 +36,11 @@ class ClaudeConcertClient:
         self.client = anthropic.Anthropic(
             api_key=api_key or os.environ.get("ANTHROPIC_API_KEY")
         )
+        # Fehlerzustand des letzten get_hamburg_artists-Laufs (None = kein Fehler).
+        self.last_error: str | None = None
+        self.last_error_kind: str | None = None
+        self.fehlgeschlagene_suchen: int = 0
+        self._gesperrt = False  # nach Rate-Limit: keine weiteren Anfragen
 
     # ------------------------------------------------------------------ #
     # Public API                                                           #
@@ -30,6 +54,11 @@ class ClaudeConcertClient:
         Find Hamburg concerts for followed artists via Claude + web search.
         Returns {artist_name: [concert_dict, ...]}
         """
+        self.last_error = None
+        self.last_error_kind = None
+        self.fehlgeschlagene_suchen = 0
+        self._gesperrt = False
+
         if not followed_artists:
             return {}
 
@@ -49,6 +78,9 @@ class ClaudeConcertClient:
         remaining = [n for n in artist_names if n not in found]
 
         for i in range(0, len(remaining), 25):
+            if self._gesperrt:
+                print("  !!  Claude rate limit reached - skipping remaining searches")
+                break
             chunk = remaining[i : i + 25]
             print(
                 f"  Asking Claude about specific artists ({i + 1}–{i + len(chunk)}"
@@ -70,11 +102,14 @@ class ClaudeConcertClient:
     def _run_search(self, prompt: str) -> str:
         """Call Claude with web_search and return the full text response."""
         response = self.client.messages.create(
-            model="claude-opus-4-6",
+            model=MODEL,
             max_tokens=4096,
-            tools=[{"type": "web_search_20260209", "name": "web_search"}],
+            tools=[{"type": WEB_SEARCH_TOOL_TYPE, "name": "web_search"}],
             messages=[{"role": "user", "content": prompt}],
         )
+        search_errors = _extract_web_search_errors(getattr(response, "content", []))
+        if search_errors:
+            raise _WerkzeugFehler(search_errors)
         text_parts = [b.text for b in response.content if b.type == "text"]
         return "\n".join(text_parts)
 
@@ -96,12 +131,7 @@ class ClaudeConcertClient:
             "Datum-Format: YYYY-MM-DD (wenn bekannt) oder YYYY-MM oder YYYY. "
             "Schreibe NUR diese Zeilen, keinen anderen Text."
         )
-        try:
-            text = self._run_search(prompt)
-            return self._parse_lines(text, followed_lookup)
-        except Exception as e:
-            print(f"  !!  General search failed: {e}")
-            return {}
+        return self._guarded("general concert search", "General search", prompt, followed_lookup)
 
     def _search_artists(
         self,
@@ -120,12 +150,43 @@ class ClaudeConcertClient:
             "Schreibe NUR diese Zeilen für Künstler MIT Hamburg-Konzert. "
             "Wenn ein Künstler kein Hamburg-Konzert hat, schreibe nichts."
         )
+        return self._guarded("artist batch search", "Artist batch search", prompt, followed_lookup)
+
+    def _guarded(
+        self,
+        log_label: str,
+        print_label: str,
+        prompt: str,
+        followed_lookup: dict[str, str],
+    ) -> dict[str, list[dict]]:
+        """Run one search; on failure record kind/text and return {}."""
+        if self._gesperrt:
+            return {}
         try:
             text = self._run_search(prompt)
             return self._parse_lines(text, followed_lookup)
+        except _WerkzeugFehler as e:
+            return self._fail(log_label, print_label, e.kind, str(e))
+        except anthropic.APIError as e:
+            return self._fail(log_label, print_label, *classify_error(e))
         except Exception as e:
-            print(f"  !!  Artist batch search failed: {e}")
-            return {}
+            # Letztes Netz: Parse-/Antwortfehler duerfen den Subprozess nicht abbrechen.
+            return self._fail(log_label, print_label, *classify_error(e))
+
+    def _fail(self, log_label: str, print_label: str, kind: str, detail: str) -> dict:
+        msg = f"{print_label} failed [{kind}]: {detail}"
+        safe_msg = msg.encode("ascii", "replace").decode("ascii")
+        self.last_error = safe_msg
+        self.last_error_kind = kind
+        self.fehlgeschlagene_suchen += 1
+        if kind == "rate_limit":
+            self._gesperrt = True
+        logger.warning(
+            "Claude %s failed (%s / %s) [%s]: %s",
+            log_label, MODEL, WEB_SEARCH_TOOL_TYPE, kind, detail,
+        )
+        print(f"  !!  {safe_msg}")
+        return {}
 
     def _parse_lines(
         self,

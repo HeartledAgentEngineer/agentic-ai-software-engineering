@@ -219,6 +219,9 @@ jobs:
       - name: Tests · document-automation (node:test)
         working-directory: projects/document-automation
         run: node --test
+      - name: Tests · concertify UI (node:test)
+        working-directory: projects/concertify
+        run: node --test tests/*.test.cjs
 
   sonos-demo:
     name: Sonos simulation · tests, validator and browser QA

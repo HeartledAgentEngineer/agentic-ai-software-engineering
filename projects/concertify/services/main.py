@@ -10,14 +10,8 @@ Run:  python main.py
 
 import os
 import sys
-from pathlib import Path
 
 from dotenv import load_dotenv
-
-BASE_DIR = Path(__file__).resolve().parent.parent
-for _sub in (BASE_DIR, BASE_DIR / "external", BASE_DIR / "services"):
-    if str(_sub) not in sys.path:
-        sys.path.insert(0, str(_sub))
 
 from ticketmaster_client import TicketmasterClient
 from songkick_client import SongkickClient
@@ -125,6 +119,8 @@ def main() -> None:
             from claude_concert_client import ClaudeConcertClient
             claude_client = ClaudeConcertClient(api_key=anthropic_key)
             claude_events = claude_client.get_hamburg_artists(followed)
+            if claude_client.last_error:
+                print(f"  [WARN] Claude search incomplete ({claude_client.last_error_kind}, {claude_client.fehlgeschlagene_suchen} failed): {claude_client.last_error}")
             new_from_claude = 0
             for artist, events in claude_events.items():
                 if artist not in hamburg_events:
@@ -238,16 +234,19 @@ def main() -> None:
 
     # Optional: KI-Fallback für fehlende Setlists (Gemini bevorzugt, sonst Claude)
     claude_setlist_client = None
+    ai_setlist_provider = ""
     gemini_key = os.getenv("GEMINI_API_KEY", "")
     anthropic_key = os.getenv("ANTHROPIC_API_KEY", "")
 
     if gemini_key and gemini_key != "dein-key-hier":
         from gemini_setlist_client import GeminiSetlistClient
         claude_setlist_client = GeminiSetlistClient(api_key=gemini_key)
+        ai_setlist_provider = "Gemini"
         print("  KI-Setlists: Gemini aktiviert")
     elif os.getenv("USE_CLAUDE_SETLIST") == "1" and anthropic_key:
         from claude_setlist_client import ClaudeSetlistClient
         claude_setlist_client = ClaudeSetlistClient(api_key=anthropic_key)
+        ai_setlist_provider = "Claude"
         print("  KI-Setlists: Claude aktiviert")
 
     all_track_uris: list[str] = []
@@ -271,10 +270,13 @@ def main() -> None:
             except Exception as e:
                 print(f"      setlist.fm error: {e}")
 
-        # Gemini — immer zusätzlich: aktuelle Tour-Songs + Chart-Bänger
+        # KI-Setlist-Client — zusätzlich: aktuelle Tour-Songs + Chart-Bänger
         if claude_setlist_client:
             try:
                 sl = claude_setlist_client.get_setlist_tracks(name, setlist_songs=max(track_limit - 2, 0), new_songs=2)
+                if sl.get("error"):
+                    safe_err = str(sl["error"]).encode("ascii", "replace").decode("ascii")
+                    print(f"      [WARN] {ai_setlist_provider}-Setlist fehlgeschlagen: {safe_err}")
                 seen = {t.lower() for t in setlist_titles}
                 for s in sl["setlist_titles"]:
                     if s.lower() not in seen:
@@ -286,9 +288,10 @@ def main() -> None:
                         new_titles.append(s)
                         seen_new.add(s.lower())
                 if sl["setlist_titles"]:
-                    print(f"      Gemini: +{len(sl['setlist_titles'])} songs, +{len(sl.get('new_titles', []))} new")
+                    print(f"      {ai_setlist_provider}: +{len(sl['setlist_titles'])} songs, +{len(sl.get('new_titles', []))} new")
             except Exception as e:
-                print(f"      Gemini error: {e}")
+                safe_err = str(e).encode("ascii", "replace").decode("ascii")
+                print(f"      [WARN] {ai_setlist_provider} error: {safe_err}")
 
         if setlist_titles:
             print(f"      → {len(setlist_titles)} setlist + {len(new_titles)} neue Bänger")

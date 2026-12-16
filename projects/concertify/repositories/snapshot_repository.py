@@ -71,6 +71,14 @@ class SnapshotRepository:
         ).fetchall()
         return [self._row_to_dict(r) for r in rows]
 
+    def list_all(self, user_id: str = "local") -> "list[dict]":
+        rows = self._conn.execute(
+            "SELECT id, user_id, artist, name, created_at, payload FROM setlist_snapshots "
+            "WHERE user_id = ? ORDER BY created_at DESC, id DESC",
+            (user_id,),
+        ).fetchall()
+        return [self._row_to_dict(r, include_meta=True) for r in rows]
+
     def get(self, snapshot_id: int) -> "dict | None":
         row = self._conn.execute(
             "SELECT id, user_id, artist, name, created_at, payload "

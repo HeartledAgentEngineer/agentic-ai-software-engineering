@@ -27,6 +27,15 @@ PAYLOAD_KEYS = [
     "manual_order",
     "excluded_songs",
     "show_elements",
+    # Konzert-/Festival-Metadaten
+    "venue",
+    "city",
+    "date",
+    "festival",
+    "stage",
+    "day",
+    "start",
+    "end",
 ]
 
 
@@ -82,10 +91,46 @@ class SnapshotService:
         sid = self._repo.create(artist, name.strip(), payload, user_id=user_id)
         return sid, None
 
-    def list_snapshots(self, artist: str, user_id: str = "local") -> list[dict]:
+    def list_snapshots(
+        self, artist: str, user_id: str = "local", enriched: bool = False
+    ) -> "list[dict]":
         return [
-            {"id": s["id"], "name": s["name"], "created_at": s["created_at"]}
+            {
+                "id": s["id"],
+                "name": s["name"],
+                "created_at": s["created_at"],
+                "artist": artist,
+                "venue": s.get("payload", {}).get("venue", ""),
+                "city": s.get("payload", {}).get("city", ""),
+                "date": s.get("payload", {}).get("date", ""),
+                "festival": s.get("payload", {}).get("festival", ""),
+                "stage": s.get("payload", {}).get("stage", ""),
+                "songs_count": len(s.get("payload", {}).get("setlist_titles", [])),
+            }
+            if enriched
+            else {"id": s["id"], "name": s["name"], "created_at": s["created_at"]}
             for s in self._repo.list(artist, user_id=user_id)
+        ]
+
+    def list_all_snapshots(self, user_id: str = "local") -> "list[dict]":
+        if hasattr(self._repo, "list_all"):
+            snaps = self._repo.list_all(user_id=user_id)
+        else:
+            snaps = []
+        return [
+            {
+                "id": s["id"],
+                "name": s["name"],
+                "artist": s.get("artist", ""),
+                "created_at": s["created_at"],
+                "songs_count": len(s.get("payload", {}).get("setlist_titles", [])),
+                "venue": s.get("payload", {}).get("venue", ""),
+                "city": s.get("payload", {}).get("city", ""),
+                "date": s.get("payload", {}).get("date", ""),
+                "festival": s.get("payload", {}).get("festival", ""),
+                "stage": s.get("payload", {}).get("stage", ""),
+            }
+            for s in snaps
         ]
 
     def get_restore_payload(

@@ -1,10 +1,11 @@
-.env
+﻿.env
 .cache
 __pycache__/
 *.pyc
 *.tmp
 server.pid
 .track_cache.json
+.artist_id_cache.json
 concert_data.tmp
 =0.40.0
 
@@ -20,10 +21,12 @@ server_test.log
 page_dump.html
 
 # Daten-Backups (lokal, nicht ins Repo — werden manuell vor groesseren Eingriffen erstellt)
-concert_data.backup_*.json
+concert_data.backup_*
+data/backups/
 
 # Laufzeit-State (taeglicher API-Counter)
 setlistfm_quota.json
+excluded_artists.json
 
 # Persistente Playlists-Daten (lokale Daten, kein Code)
 saved_playlists.json

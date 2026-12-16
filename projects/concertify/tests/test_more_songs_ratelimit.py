@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-import app as app_module
+import concertify as app_module
 
 
 class _RateLimitedSetlistClient:
@@ -153,3 +153,87 @@ def test_tour_options_uses_retry_after_value(tmp_path, monkeypatch):
     assert health["retry_after"] == 300, (
         "Tour-Endpunkt ignoriert den Retry-After-Wert (sperrt pauschal bis Mitternacht)"
     )
+
+
+def test_tour_options_skips_provider_during_active_cooldown(tmp_path, monkeypatch):
+    import time
+
+    monkeypatch.setattr(app_module, "BASE_DIR", tmp_path)
+    monkeypatch.setattr(app_module, "dotenv_values", lambda *a, **k: {"SETLISTFM_API_KEY": "dummy"})
+    monkeypatch.setattr(app_module, "_api_health", {
+        "setlist": {"ok": False, "checked": int(time.time()), "retry_after": 3600, "error": "rate_limited"}
+    })
+
+    class _SpyTour:
+        calls = 0
+
+        def __init__(self, *a, **k):
+            _SpyTour.calls += 1
+
+        def get_tour_options(self, *a, **k):
+            raise AssertionError("tour provider must not be called during cooldown")
+
+    monkeypatch.setattr("setlist_client.SetlistClient", _SpyTour)
+    resp = app_module.app.test_client().get("/get_tour_options?artist=Synthetic%20Act")
+    body = resp.get_json()
+    assert body["error"] == "rate_limited"
+    assert 0 < body["retry_after"] <= 3600
+    assert _SpyTour.calls == 0
+
+
+def test_tour_rate_limit_prevents_provider_call_on_retry(tmp_path, monkeypatch):
+    monkeypatch.setattr(app_module, "BASE_DIR", tmp_path)
+    monkeypatch.setattr(app_module, "dotenv_values", lambda *a, **k: {"SETLISTFM_API_KEY": "dummy"})
+    monkeypatch.setattr(app_module, "_api_health", {})
+    client = app_module.app.test_client()
+
+    class _RateLimitedTour:
+        def __init__(self, *a, **k):
+            pass
+
+        def get_tour_options(self, *a, **k):
+            raise RuntimeError("rate_limited:300")
+
+    monkeypatch.setattr("setlist_client.SetlistClient", _RateLimitedTour)
+    first = client.get("/get_tour_options?artist=Synthetic%20Act").get_json()
+    assert first["error"] == "rate_limited"
+    assert first["retry_after"] == 300
+
+    class _SpyTour:
+        calls = 0
+
+        def __init__(self, *a, **k):
+            _SpyTour.calls += 1
+
+        def get_tour_options(self, *a, **k):
+            raise AssertionError("retry during cooldown must not call provider")
+
+    monkeypatch.setattr("setlist_client.SetlistClient", _SpyTour)
+    retry = client.get("/get_tour_options?artist=Synthetic%20Act").get_json()
+    assert retry["error"] == "rate_limited"
+    assert retry["retry_after"] > 0
+    assert _SpyTour.calls == 0
+
+
+def test_tour_options_calls_provider_after_cooldown_expires(tmp_path, monkeypatch):
+    import time
+
+    monkeypatch.setattr(app_module, "BASE_DIR", tmp_path)
+    monkeypatch.setattr(app_module, "dotenv_values", lambda *a, **k: {"SETLISTFM_API_KEY": "dummy"})
+    monkeypatch.setattr(app_module, "_api_health", {
+        "setlist": {"ok": False, "checked": int(time.time()) - 10, "retry_after": 1, "error": "rate_limited"}
+    })
+
+    class _AvailableTour:
+        calls = 0
+
+        def __init__(self, *a, **k):
+            _AvailableTour.calls += 1
+
+        def get_tour_options(self, *a, **k):
+            return {"active_tour": None, "past_tours": [], "total_shows": 0}
+
+    monkeypatch.setattr("setlist_client.SetlistClient", _AvailableTour)
+    resp = app_module.app.test_client().get("/get_tour_options?artist=Synthetic%20Act")
+    assert resp.get_json()["total_shows"] == 0
+    assert _AvailableTour.calls == 1

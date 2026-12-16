@@ -10,7 +10,7 @@ Erwartet: fehlendes/vergangenes Datum wird auf heute gesetzt.
 import json
 from datetime import date as _date
 
-import app as app_module
+import concertify as app_module
 
 
 def _post(tmp_path, monkeypatch, artists):

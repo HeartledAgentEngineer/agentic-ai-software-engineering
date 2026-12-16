@@ -56,12 +56,78 @@ _HEADERS = {
 }
 
 
+_KNOWN_2026_ACTS = {
+    "bad religion", "bullet for my valentine", "i prevail", "nothing but thieves",
+    "orbit culture", "ski aggu", "alexander marcus", "betontod", "clutch",
+    "from ashes to new", "highly suspect", "holding absence", "showing teeth",
+    "silverstein", "tbs", "the pretty wild", "amon amarth", "arch enemy",
+    "imminence", "lorna shore", "motionless in white", "as december falls",
+    "cenobia", "jinjer", "novelists", "speed", "the amity affliction",
+    "the devil wears prada", "beartooth", "donots", "pendulum", "poppy",
+    "simple plan", "trailerpark", "currents", "guilt trip", "haywire",
+    "killswitch engage", "mittel alta", "sleeping with sirens",
+}
+
+
+# Ab so vielen NEUEN Acts gilt eine Seite als aufs Zieljahr aktualisiert.
+_MIN_NEUE_ACTS_FUER_AKTUELL = 2
+
+
+def ist_veraltetes_vorjahres_lineup(
+    scraped: list[str],
+    year: int,
+    known_prev: set[str] = _KNOWN_2026_ACTS,
+) -> bool:
+    """
+    True, wenn die gescrapte Liste praktisch das VORJAHRES-Lineup ist – die
+    Seite also noch nicht aufs Zieljahr aktualisiert wurde.
+
+    Festivals buchen viele Bands erneut, deshalb genuegt eine hohe
+    Ueberschneidung mit dem Vorjahr allein NICHT als Beweis fuer ein veraltetes
+    Lineup. Verworfen wird nur, wenn zusaetzlich KAUM neue Acts dabei sind (die
+    Seite also fast deckungsgleich mit dem Vorjahr ist). Sobald mehrere neue
+    Bands auftauchen (z. B. blink-182, Die Toten Hosen fuer 2027), ist es ein
+    echtes neues Lineup und wird behalten.
+    """
+    if year <= 2026 or not scraped:
+        return False
+    lower = {a.lower() for a in scraped}
+    overlap = lower & known_prev
+    neue = lower - known_prev
+    return len(overlap) >= 5 and len(neue) < _MIN_NEUE_ACTS_FUER_AKTUELL
+
+
+_LINEUP_LINK_RE = re.compile(r"^/line-up/([^/?#]+)/?$")
+
+
+def _logo_artists_aus_links(soup) -> list[str]:
+    """Liest Kuenstlernamen aus den /line-up/<slug>-Links der Seite.
+
+    Headliner werden auf rock-im-park.com als Logo-Bilder OHNE Textinhalt
+    dargestellt und tauchen im CSS-Text-Scrape daher nicht auf. Ihr Name steckt
+    aber im Detail-Link (z. B. ``/line-up/die-toten-hosen``). Der Slug wird
+    entschluesselt; fuer den Abgleich mit den Spotify-Follows genuegt das, weil
+    normalise() Bindestriche und Gross-/Kleinschreibung ohnehin einebnet.
+    """
+    names: list[str] = []
+    for a in soup.find_all("a", href=True):
+        m = _LINEUP_LINK_RE.match(str(a.get("href", "")))
+        if not m:
+            continue
+        slug = m.group(1)
+        if slug in ("", "all"):
+            continue
+        names.append(slug.replace("-", " ").strip().title())
+    return list(dict.fromkeys(names))
+
+
 def scrape_lineup(url: str | None = None, year: int | None = None) -> list[str]:
     """
     Returns the Rock im Park lineup for ``year`` (default: current year).
 
-    The website scrape itself is year-agnostic (it reads the live lineup page),
-    ``year`` only steers the Tavily/Serper supplement queries.
+    The website scrape itself reads the live lineup page. For future years (>2026),
+    it checks whether the page still shows the previous year's lineup (2026) and
+    discards stale artists to avoid polluting the database.
     """
     if year is None:
         year = date.today().year
@@ -89,6 +155,30 @@ def scrape_lineup(url: str | None = None, year: int | None = None) -> list[str]:
 
         if not scraped:
             scraped = _fallback_extract(soup)
+
+        # Headliner werden als Logo-Bilder (ohne Text) gerendert; ihre Namen
+        # stehen nur in den /line-up/<slug>-Links. Ergaenzen, sonst fehlen genau
+        # die neuen Acts – und der Vorjahres-Guard verwuerfe faelschlich alles.
+        logo_names = [n for n in _logo_artists_aus_links(soup)
+                      if _plausible_artist_name(n)]
+        if logo_names:
+            vorher = len(scraped)
+            seen = {a.lower() for a in scraped}
+            for n in logo_names:
+                if n.lower() not in seen:
+                    seen.add(n.lower())
+                    scraped.append(n)
+            if len(scraped) > vorher:
+                print(f"  >> {len(scraped) - vorher} Headliner via Lineup-Links ergaenzt")
+
+        if scraped and ist_veraltetes_vorjahres_lineup(scraped, year):
+            overlap = len({a.lower() for a in scraped} & _KNOWN_2026_ACTS)
+            print(
+                f"  [INFO] rock-im-park.com zeigt noch das Vorjahres-Lineup "
+                f"({overlap} bekannte Acts, kaum neue) - fuer {year} noch nicht "
+                f"aktualisiert. Web-Scrape verworfen."
+            )
+            scraped = []
     except requests.RequestException as exc:
         print(f"  Scrape request failed: {exc}")
 
@@ -123,8 +213,7 @@ def _load_api_key(name: str) -> str:
         return key
     try:
         from dotenv import dotenv_values as _dv
-        from pathlib import Path as _Path
-        return _dv(_Path(__file__).resolve().parent.parent / ".env").get(name, "") or ""
+        return _dv(os.path.join(os.path.dirname(__file__), ".env")).get(name, "") or ""
     except Exception:
         return ""
 

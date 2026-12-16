@@ -130,7 +130,7 @@ At that time, I realized that AI coding quickly degrades into unmaintainable spa
 1. **The Architect (Creation):** Aimed for Clean Architecture, strict layering (`routes` → `services` → `domain` → `repositories` → `external`), no globals, and Constructor Dependency Injection so business logic can be tested in isolation with fake repositories.
 2. **The Guardian (Verification):** Static and dynamic sanity checks to catch architectural drift early, and unit tests before a commit.
 
-These were targets, not the finished state: Concertify's `app.py` still holds 66 of its 76 routes and 6 `global` statements, so that migration is unfinished.
+These were targets, not the finished state: Concertify's `concertify.py` still holds 63 of its 80 routes and 6 `global` statements, so that migration is unfinished.
 
 Originally executed as a sequential 4-to-8 phase cycle (Brainstorming → Alignment/Plan → Implementation → Verification), this evolved into today's dynamic **Multi-Agent Cascade**:
 - The **Architect** evolved into the **Planner / Master** (system design) and decoupled **Worker agents** (scoped implementation in isolated worktrees).

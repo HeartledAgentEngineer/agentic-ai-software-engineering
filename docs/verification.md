@@ -59,6 +59,11 @@ on 2026-11-19 for pull request #42, commit `16ecfee`, all jobs green.
 | personal-ai-agent | 57 passed | 22 % (1,107 of 5,086) | 20 % |
 | rag-knowledge-base | 13 passed | 17 % (112 of 676) | 15 % |
 
+**Later suite updates (measured locally and verified in PR CI on 2026-12-16):**
+- `concertify`: `369 passed, 2 skipped` (`pytest -q tests`) plus `15 passed` UI logic tests (`node --test tests/*.test.cjs`, run in the `JavaScript syntax` CI job).
+- `personal-ai-agent`: `60 passed` (`pytest -q tests`, including `tests/test_auszug_grenze.py` from #79).
+- All 8 pytest suites above plus `secrets`, `lint`, `shotreader`, `c-university`, `javascript`, `sonos-demo`, and `ci-ok` make **15 CI jobs** in total.
+
 Where coverage is low, the "Known gap" column in the [README](../README.md#quality-at-a-glance) says what is not
 tested. Adding coverage did not change which tests run: the same pull request first ran with the JUnit report only
 (commit `aa8c5b5`, [run 44496003931](https://github.com/HeartledAgentEngineer/agentic-ai-software-engineering/actions/runs/44496003931)),

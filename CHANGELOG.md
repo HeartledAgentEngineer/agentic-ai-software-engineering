@@ -6,6 +6,8 @@ No SemVer release has been published yet.
 
 ## [Unreleased]
 
+- Synced `projects/concertify` to the current Lab `main` state (`concertify.py` replaces `app.py`, `routes/snapshots.py`, `services/blacklist_service.py`, `services/concert_ingest_service.py`, `external/eventim_api_client.py`, `external/song_title_filter.py`, `domain/show_elements.py`, cover search/upload, 369 pytest + 15 Node UI tests; added Concertify UI Node tests to CI; updated README and `docs/verification.md` test counts including `personal-ai-agent` 60 tests).
+
 - Linked the public development repository [Agentic AI Engineering Lab](https://github.com/HeartledAgentEngineer/agentic-ai-engineering-lab) from the README and replaced the former private "Playground" as the source in `agent-setup/` and `docs/` (promotion flow, release checklist, rollout table); the phone agent no longer pushes to `main` (own commits go to a `handy/<date>` branch for a pull request), so the open-work item about its direct pushes is removed; the release checklist now counts 15 CI jobs.
 - `projects/personal-ai-agent`: both READMEs now describe the backend honestly as an excerpt instead of "included in full" / "complete architectural core" (23 importable modules, 6 present but not importable, at least 40 referenced modules omitted, `app.main` does not start on its own); new boundary test `tests/test_auszug_grenze.py` guards this (60 offline tests instead of 57).
 - Updated transitive dependencies `cross-spawn` (`7.0.6` → `7.1.2`) and `ws` (`8.22.2` → `8.23.2`) in `projects/document-automation/package-lock.json` to resolve both `npm audit` advisories (`0` remaining vulnerabilities; `package.json` unchanged).
