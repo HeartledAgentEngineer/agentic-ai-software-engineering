@@ -1,8 +1,18 @@
 # Personal AI Agent — Backend Reference (`backend/`)
 
-This directory contains the FastAPI backend of the Personal AI Agent. It is designed to run inside **Termux on Android** (`serve.py` / `uvicorn app.main:app --port 8080`) as well as on a desktop workstation.
+This directory contains the FastAPI backend of the Personal AI Agent. It is designed to run inside **Termux on Android** (`serve.py` / `uvicorn app.main:app --port 8080`) as well as on a desktop workstation. That start command applies to the full private service only; it is not runnable in this excerpt (see below).
 
-Because this repository is a privacy-safe architectural excerpt of my daily-driver assistant, private data connectors (raw photo/face stores, WhatsApp SQLite importers, pCloud credentials) are omitted. All core orchestration, routing, tool execution, memory, and security modules are included in full and covered by **57 offline unit tests**.
+Because this repository is a privacy-safe architectural excerpt of my daily-driver assistant, private data connectors (raw photo/face stores, WhatsApp SQLite importers, pCloud credentials) are omitted. 29 backend modules of the daily-driver are included; at least 40 referenced modules (data connectors, gateways, archive and job services) are omitted, so `app.main` does not start on its own. The included modules are covered by **60 offline unit tests**.
+
+## What is included / what is omitted (and why)
+
+Counted by importing every module under `app/` in its own process:
+
+- **Importable and tested (23 modules):** configuration (`app.config`), the raw ASGI security middleware (`app.sicherheit`), the data layer (`app.db`, `app.models`), the model catalogues (`app.modelle_de`, `app.modelle_use`), the authentication, model-listing and memory routers, and the services for capabilities, context, LLM access, memory, task-based model routing, chat history, web search with its privacy guard, tools and the log buffer.
+- **Present but not importable (6 modules):** `app.main`, `app.router.chat`, `app.router.selbsttest`, `app.services.chat_routing`, `app.services.sse` and `app.services.werkzeug_schleife`. Each imports at least one module that is not part of this excerpt (archive, pCloud, Hermes gateway and job services). Private data connectors stay out of the public repository by design, so these files show the structure but cannot run here.
+- **Omitted:** at least 40 router and service modules that the code references directly (20 routers, 20 services), for example photo, face, archive and cloud connectors.
+
+`tests/test_auszug_grenze.py` guards this boundary: it checks that the 23 modules import, that `app.main` fails at its first missing connector, and that both READMEs describe the excerpt as an excerpt.
 
 ---
 
@@ -43,7 +53,7 @@ backend/
 │       ├── web_suche.py            # Web search wrapper enforcing websuche_schutz before network calls
 │       ├── sse.py                  # Server-Sent Events serializer & live Hermes job stream multiplexer
 │       └── protokoll.py            # Rotating server log buffer for mobile inspection
-└── tests/                          # 57 unit tests (capabilities, edge cases, prompt rules, memory, history)
+└── tests/                          # 60 unit tests (capabilities, edge cases, prompt rules, memory, history)
 ```
 
 ---
@@ -153,7 +163,7 @@ backend/
 From inside `backend/`:
 
 ```powershell
-pytest -q tests    # 57 passed
+pytest -q tests    # 60 passed
 ```
 
 | Test File | What It Verifies |
