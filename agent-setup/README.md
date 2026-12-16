@@ -6,7 +6,7 @@ They are written for Claude Code and kept tool-agnostic where possible. The text
 | Part | What it does | When it is used |
 |---|---|---|
 | [`AGENTS.md`](AGENTS.md) | the tool-agnostic master instruction file defining core rules: verification gates, code+docs, cross-model cascade, multi-agent collision protection, and privacy boundaries | read by every agent harness (Claude Code, Codex, Antigravity, Hermes) at session start |
-| [`sync-portfolio.ps1`](sync-portfolio.ps1) | pre-publication check: confirms the whitelisted components exist in the private playground, scans the showcase for private paths, e-mail addresses and tokens, and runs two test suites; it reports findings but does not stop on them, and it copies nothing | whenever verified changes from the playground workspace are published to the showcase repository |
+| [`sync-portfolio.ps1`](sync-portfolio.ps1) | pre-publication check: confirms the whitelisted components exist in the development workspace (a local clone of the public Lab), scans the showcase for private paths, e-mail addresses and tokens, and runs two test suites; it reports findings but does not stop on them, and it copies nothing | whenever verified changes from the Lab workspace are published to the showcase repository |
 | [`skills/fehlersuche`](skills/fehlersuche/SKILL.md) | root-cause debugging: find the cause before proposing a fix | every error, failed test or unexpected behaviour, especially when the fix looks obvious |
 | [`skills/grill-me`](skills/grill-me/SKILL.md) | the agent asks me questions until the goal is unambiguous, with a question catalogue and an alignment template | before planning, at design forks, when a wish could mean several things |
 | [`skills/critic`](skills/critic/SKILL.md) | independent second opinion from a model of another family; `pruefe.mjs` runs it, `review.py` and `protokoll-schema.json` keep the verdict machine-readable | before a slice is committed, for security-related or concurrent code |
@@ -17,19 +17,19 @@ They are written for Claude Code and kept tool-agnostic where possible. The text
 
 ## Staging & Synchronization Workflow
 
-Copying from the private playground to the public showcase repository is a manual, reviewed step. `sync-portfolio.ps1`
+Copying from the development Lab ([`agentic-ai-engineering-lab`](https://github.com/HeartledAgentEngineer/agentic-ai-engineering-lab), public since 2026-12-15) to this showcase repository is a manual, reviewed step. `sync-portfolio.ps1`
 supports it with checks that **report** problems; the gates that **stop** a change are the pre-commit hook and CI:
 
 ```mermaid
 flowchart TD
-    subgraph Private["Private Development (Playground Workspace)"]
+    subgraph Private["Development (Lab workspace)"]
         Dev["Active Development & Experiments"]
         LocalTests["Local Verification & Check Commands"]
         Dev --> LocalTests
     end
 
     subgraph SyncGate["Staging Gate (agent-setup/sync-portfolio.ps1)"]
-        WhitelistFilter["1. Whitelist check<br/>Curated projects, docs & configs exist in the playground (nothing is copied)"]
+        WhitelistFilter["1. Whitelist check<br/>Curated projects, docs & configs exist in the Lab workspace (nothing is copied)"]
         PrivacyScan["2. Privacy & leak scan<br/>Regex search: paths, emails, secrets (findings are reported)"]
         TargetVerify["3. Test run<br/>concertify and personal-ai-agent backend (a red suite is reported)"]
         WhitelistFilter --> PrivacyScan --> TargetVerify
