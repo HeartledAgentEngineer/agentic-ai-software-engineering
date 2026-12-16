@@ -18,6 +18,10 @@ every claim checkable — by a test, a gate or a review from a second model. The
 This repository is my curated showcase. It shows **what I built**, **how I work with agents**, and **how I got
 here**.
 
+Day-to-day development happens in the public **[Agentic AI Engineering Lab](https://github.com/HeartledAgentEngineer/agentic-ai-engineering-lab)** (in German): every change
+there goes through an issue, its own branch and a pull request, and `main` accepts it only with ten green required
+checks. This showcase is the curated English selection; a project moves here only after a privacy review.
+
 | Start here | What you find |
 |---|---|
 | [My Journey](JOURNEY.md) | From prompting to running several agents and models as one system — stage by stage, each with a project as evidence |

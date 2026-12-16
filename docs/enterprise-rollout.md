@@ -49,7 +49,7 @@ For a department pilot:
 
 ```mermaid
 flowchart LR
-    P[Development Playground] --> E[Exact selected privacy-reviewed export]
+    P[Development Lab, public] --> E[Exact selected privacy-reviewed export]
     E --> B[Feature branch and pull request]
     B --> C[GitHub-hosted Windows and Linux CI]
     C --> M[main after controlled review and merge]
@@ -66,13 +66,13 @@ GitHub automatically runs the configured checks for the selected commit. Review 
 | Dependency update pull requests ([Dependabot](../.github/dependabot.yml)) | monthly for GitHub Actions, pip and npm | Automatic to open; an update reaches `main` only through the same CI and review path |
 | Review by a model of another family | started for each change; verdict, model and route recorded locally | Semi-automatic |
 | Merge to `main` | after green CI and, by convention, an approving review by a model of another family | Enforced: branch protection requires a pull request and a green `ci ok`, for admins too (since 2026-11-24, pull request since 2026-12-01); the review is still a convention |
-| Windows build and draft release (Playground) | version tag `typefree-v*` or `orbitdesk-v*` | Automatic after a manual tag; publishing stays manual. No `typefree-v*` or `orbitdesk-v*` tag has been pushed yet (older `master-schalter-v*` tags exist from earlier versions), so no GitHub release exists |
-| Sync of the phone agent with `main` (Playground) | start of the agent | Automatic in both directions: if `main` is ahead, fast-forward (`git pull --ff-only`); if the phone has newer commits, it pushes them to `main` directly, which bypasses CI and review; if both diverged or the fetch fails, it prints a warning and starts the version already on the phone, leaving the merge to me. No deploy job |
+| Windows build and draft release (Lab) | version tag `typefree-v*` or `orbitdesk-v*` | Automatic after a manual tag; publishing stays manual. No tag has been pushed in the Lab yet, so no GitHub release exists |
+| Sync of the phone agent with `main` (Lab) | start of the agent | Automatic: if `main` is ahead, fast-forward (`git pull --ff-only`); if the phone has its own commits or local changes, or the fetch fails, it prints a note and starts the version already on the phone. One older start script uploads the phone's own commits to a separate `handy/<date>` branch for a pull request; nothing pushes to `main`, which branch protection only accepts through a pull request. No deploy job |
 | Cloud resources, PLC/OT systems | — | Manual only |
 
 In short: continuous integration is automatic; continuous delivery exists as a tag-triggered build with a manual publish step and has not run yet; there is no continuous deployment.
 
-**Separate development Playground:** tag workflows exist for Windows executable builds and draft releases for typeFREE and OrbitDesk, gated by their configured tests. The Playground also has a curated exporter; its artificial-fixture tests have been run separately. These development tools are distinct from the public repository's `ci.yml`. The evidence reviewed for this candidate does not establish automatic, version-bound promotion from an approved Playground milestone to a sanitized public pull request. Promotion remains a controlled preparation and review step; each public change must pass the public CI for its exact commit.
+**Separate development Lab ([public](https://github.com/HeartledAgentEngineer/agentic-ai-engineering-lab)):** tag workflows exist for Windows executable builds and draft releases for typeFREE and OrbitDesk, gated by their configured tests. The development workspace also has a curated exporter; its artificial-fixture tests have been run separately. These development tools are distinct from the public repository's `ci.yml`. The evidence reviewed for this candidate does not establish automatic, version-bound promotion from an approved Lab milestone to a sanitized pull request in this showcase. Promotion remains a controlled preparation and review step; each public change must pass the public CI for its exact commit.
 
 ## Monitoring, cost, scale, and rollback
 
@@ -89,4 +89,4 @@ In short: continuous integration is automatic; continuous delivery exists as a t
 - OrbitDesk package metadata and setup: [`projects/orbitdesk/pyproject.toml`](../projects/orbitdesk/pyproject.toml) and [project guide](../projects/orbitdesk/README.md).
 - Public verification: [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
 - Speech tools and their personal-use routes: [Private Tools](../tools/README.md); [local Foundry evaluation demos](../tools/foundry-demos/README.md).
-- Open work: organization-specific identity and deployment design; operational monitoring and cost controls; independently verified promotion/rollback steps; routing the phone's own commits to the Playground's `main` through a branch and pull request instead of a direct push; and a first tag-triggered release (the baseline checklist and unreleased changelog scaffold now live in [`docs/release-checklist.md`](release-checklist.md) and [`CHANGELOG.md`](../CHANGELOG.md); no SemVer release has been published yet).
+- Open work: organization-specific identity and deployment design; operational monitoring and cost controls; independently verified promotion/rollback steps; and a first tag-triggered release (the baseline checklist and unreleased changelog scaffold now live in [`docs/release-checklist.md`](release-checklist.md) and [`CHANGELOG.md`](../CHANGELOG.md); no SemVer release has been published yet).
