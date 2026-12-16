@@ -6,6 +6,8 @@ No SemVer release has been published yet.
 
 ## [Unreleased]
 
+- Added `projects/examtrainer` (standalone zero-dependency local certification trainer for AI-103 / AI-200 / AI-300, without local desktop chat bridges; 80 `node:test` tests, curated English README, dedicated `ExamTrainer · node:test` CI job bringing CI to 16 jobs, and Dependabot entry).
+
 - Synced `projects/concertify` to the current Lab `main` state (`concertify.py` replaces `app.py`, `routes/snapshots.py`, `services/blacklist_service.py`, `services/concert_ingest_service.py`, `external/eventim_api_client.py`, `external/song_title_filter.py`, `domain/show_elements.py`, cover search/upload, 369 pytest + 15 Node UI tests; added Concertify UI Node tests to CI; updated README and `docs/verification.md` test counts including `personal-ai-agent` 60 tests).
 
 - Linked the public development repository [Agentic AI Engineering Lab](https://github.com/HeartledAgentEngineer/agentic-ai-engineering-lab) from the README and replaced the former private "Playground" as the source in `agent-setup/` and `docs/` (promotion flow, release checklist, rollout table); the phone agent no longer pushes to `main` (own commits go to a `handy/<date>` branch for a pull request), so the open-work item about its direct pushes is removed; the release checklist now counts 15 CI jobs.
