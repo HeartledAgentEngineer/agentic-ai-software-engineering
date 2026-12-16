@@ -7,6 +7,7 @@ No SemVer release has been published yet.
 ## [Unreleased]
 
 - Linked the public development repository [Agentic AI Engineering Lab](https://github.com/HeartledAgentEngineer/agentic-ai-engineering-lab) from the README and replaced the former private "Playground" as the source in `agent-setup/` and `docs/` (promotion flow, release checklist, rollout table); the phone agent no longer pushes to `main` (own commits go to a `handy/<date>` branch for a pull request), so the open-work item about its direct pushes is removed; the release checklist now counts 15 CI jobs.
+- Updated transitive dependencies `cross-spawn` (`7.0.6` → `7.1.2`) and `ws` (`8.22.2` → `8.23.2`) in `projects/document-automation/package-lock.json` to resolve both `npm audit` advisories (`0` remaining vulnerabilities; `package.json` unchanged).
 - Branch protection for `main` now requires a pull request to be up to date with `main` before it merges (`strict`), so CI always tests the exact combination that lands; `SECURITY.md` no longer lists this as a known limit.
 - Marked the PasswordBox value `'erfunden'` in `tools/readfree/rauchtest_live.py` as a non-secret UI fixture with a comment above the script text, after a scanner report; the script text itself is unchanged (#67).
 - Added a coverage floor per pytest suite (`ci_coverage_floor.py`, step `Coverage floor`): the job fails when line coverage, computed like the job summary with test code excluded, drops below the suite's `coverage_floor` in `ci.yml` (today's value rounded down minus one point, raised by hand) (#49).
