@@ -221,7 +221,7 @@ jobs:
         run: node --test
       - name: Tests · concertify UI (node:test)
         working-directory: projects/concertify
-        run: node --test tests/abend_tour_header.test.cjs tests/action_bar_visibility.test.cjs tests/support_refresh_behavior.test.cjs
+        run: node --test tests/*.test.cjs
 
   sonos-demo:
     name: Sonos simulation · tests, validator and browser QA
