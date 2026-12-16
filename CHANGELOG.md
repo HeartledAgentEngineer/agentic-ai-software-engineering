@@ -6,6 +6,7 @@ No SemVer release has been published yet.
 
 ## [Unreleased]
 
+- `projects/personal-ai-agent`: both READMEs now describe the backend honestly as an excerpt instead of "included in full" / "complete architectural core" (23 importable modules, 6 present but not importable, at least 40 referenced modules omitted, `app.main` does not start on its own); new boundary test `tests/test_auszug_grenze.py` guards this (60 offline tests instead of 57).
 - Branch protection for `main` now requires a pull request to be up to date with `main` before it merges (`strict`), so CI always tests the exact combination that lands; `SECURITY.md` no longer lists this as a known limit.
 - Marked the PasswordBox value `'erfunden'` in `tools/readfree/rauchtest_live.py` as a non-secret UI fixture with a comment above the script text, after a scanner report; the script text itself is unchanged (#67).
 - Added a coverage floor per pytest suite (`ci_coverage_floor.py`, step `Coverage floor`): the job fails when line coverage, computed like the job summary with test code excluded, drops below the suite's `coverage_floor` in `ci.yml` (today's value rounded down minus one point, raised by hand) (#49).
