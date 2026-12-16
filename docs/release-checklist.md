@@ -5,10 +5,10 @@ This checklist defines how a showcase milestone becomes a SemVer release in this
 ## Promotion and release flow
 
 ```text
-Playground (main)
+Lab (main, public)
   -> sanitized privacy export & verification
   -> feature branch & pull request in this repository
-  -> green GitHub Actions CI (14/14 jobs on exact commit)
+  -> green GitHub Actions CI (15/15 jobs on exact commit)
   -> independent cross-model review (different model family, URTEIL: FREI)
   -> SemVer tag vX.Y.Z & GitHub draft release (keeping prior release downloadable)
   -> explicit owner approval before publishing or visibility changes
@@ -21,7 +21,7 @@ Playground (main)
 | 1. Required docs & workflow files present | Automated in CI and locally via `python .github/scripts/ci_release_readiness.py --repo-root .` | `README.md`, `SECURITY.md`, `CHANGELOG.md`, `docs/verification.md`, `docs/enterprise-rollout.md`, `docs/release-checklist.md`, `.github/workflows/ci.yml` |
 | 2. Hygiene scan (secrets/paths/markers) | Automated (`gitleaks` in CI + `ci_release_readiness.py` scan for conflict markers and non-placeholder `C:\Users\<user>` paths) | Script checks tracked text files; CI additionally runs `gitleaks` over history |
 | 3. SemVer & changelog verification | Automated on release prep via `python .github/scripts/ci_release_readiness.py --repo-root . --version vX.Y.Z` | Validates strict `vX.Y.Z` format and a populated `## [vX.Y.Z] - YYYY-MM-DD` section in `CHANGELOG.md` |
-| 4. Full CI & cross-model review | External / mandatory on exact commit | All 14 GitHub Actions jobs green + cross-model review `URTEIL: FREI` from another model family |
+| 4. Full CI & cross-model review | External / mandatory on exact commit | All 15 GitHub Actions jobs green + cross-model review `URTEIL: FREI` from another model family |
 | 5. Rollback path & explicit owner approval | Human sign-off (never automated) | Prior release remains available for rollback; Sebastian explicitly approves publication |
 
 ## Current release status

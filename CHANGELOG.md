@@ -6,6 +6,7 @@ No SemVer release has been published yet.
 
 ## [Unreleased]
 
+- Linked the public development repository [Agentic AI Engineering Lab](https://github.com/HeartledAgentEngineer/agentic-ai-engineering-lab) from the README and replaced the former private "Playground" as the source in `agent-setup/` and `docs/` (promotion flow, release checklist, rollout table); the phone agent no longer pushes to `main` (own commits go to a `handy/<date>` branch for a pull request), so the open-work item about its direct pushes is removed; the release checklist now counts 15 CI jobs.
 - `projects/personal-ai-agent`: both READMEs now describe the backend honestly as an excerpt instead of "included in full" / "complete architectural core" (23 importable modules, 6 present but not importable, at least 40 referenced modules omitted, `app.main` does not start on its own); new boundary test `tests/test_auszug_grenze.py` guards this (60 offline tests instead of 57).
 - Updated transitive dependencies `cross-spawn` (`7.0.6` → `7.1.2`) and `ws` (`8.22.2` → `8.23.2`) in `projects/document-automation/package-lock.json` to resolve both `npm audit` advisories (`0` remaining vulnerabilities; `package.json` unchanged).
 - Branch protection for `main` now requires a pull request to be up to date with `main` before it merges (`strict`), so CI always tests the exact combination that lands; `SECURITY.md` no longer lists this as a known limit.
