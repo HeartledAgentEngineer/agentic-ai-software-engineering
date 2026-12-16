@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    sync-portfolio.ps1 - Synchronisation zwischen privatem Playground und Schaufenster-Portfolio.
+    sync-portfolio.ps1 - Synchronisation zwischen Entwicklungs-Workspace (Klon des oeffentlichen Lab) und Schaufenster-Portfolio.
 
 .DESCRIPTION
     Prüfhilfe vor dem Veröffentlichen (kopiert nichts; Befunde werden gemeldet, nicht erzwungen):
@@ -10,7 +10,7 @@
     4. Zusammenfassung für das atomare Git-Commit.
 
 .PARAMETER SourceDir
-    Pfad zum Quell-Workspace (privater Playground).
+    Pfad zum Quell-Workspace (lokaler Klon des Lab).
 
 .PARAMETER TargetDir
     Pfad zum Ziel-Repository (Schaufenster/Portfolio). Standard ist das Hauptverzeichnis dieses Repos.
@@ -42,7 +42,7 @@ if (-not $SourceDir) {
     if (Test-Path $DefaultPlayground) {
         $SourceDir = $DefaultPlayground
     } else {
-        Write-Error "Bitte Quellverzeichnis angeben: -SourceDir <Pfad-zum-Playground>"
+        Write-Error "Bitte Quellverzeichnis angeben: -SourceDir <Pfad-zum-Lab-Klon>"
         exit 1
     }
 }
