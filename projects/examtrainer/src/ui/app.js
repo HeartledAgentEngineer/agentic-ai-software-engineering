@@ -1,7 +1,10 @@
+import { refreshProgress } from "./progress.js";
+import { mountReader } from "./readfree.js";
 import { STARTER_PACKS_BY_EXAM } from "../data/ai103-starter.js";
 import {
   loadState,
   saveState,
+  normalizeState,
   getQuestionsForProfile,
   getAvailablePacksForProfile,
   getCaseStudiesForProfile,
@@ -19,6 +22,8 @@ import {
   exportHermesFeedbackJson
 } from "../domain/storage.js";
 import { detectPackFormat } from "../domain/hermes-v2.js";
+import { erkenneSerien, waehlePruefungsfragen, zufaelligeFragenzahl } from "../domain/pruefungsbloecke.js";
+import { PROFILES } from "../data/profiles.js";
 import { erkenneAntwort, erkennungsHinweis, hatAntwort } from "../domain/antwort-erkennung.js";
 import {
   createSession,
@@ -34,8 +39,9 @@ import {
   tickTimer,
   finishSession,
   closeCurrentSection,
-  selectWeaknessQuestions
+  selectWrongFromRecentRuns
 } from "../domain/session.js";
+import { evaluateAnswer } from "../domain/scoring.js";
 import { renderApp } from "./render.js";
 
 const SAMPLE_AI200_PACK = {
@@ -131,7 +137,7 @@ function downloadJsonFile(filename, jsonString) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-class ExamTrainerApp {
+export class ExamTrainerApp {
   constructor(rootEl, storage = window.localStorage) {
     this.rootEl = rootEl;
     this.storage = storage;
@@ -141,51 +147,78 @@ class ExamTrainerApp {
     this.lastSummary = null;
     this.timerHandle = null;
     this.serverPacks = [];
+    this.serverPacksReady = false;
     this.ui = {
       flash: null,
       learnDomain: "",
+      learnSearch: "",
       learnOrder: "sammlung",
       learnCount: 0,
-      simMinutes: 35,
-      simCount: 15,
+      simMinutes: null, // null = Voreinstellung des Prüfungsprofils
+      simCount: null, // null = je Prüfung zufällig innerhalb der Spanne des Profils
       simOrder: "zufall",
       pickedSourceId: null,
       reviewFilter: "all",
       showReportForm: false,
       showWrongReview: false,
       trainerQuestionId: null,
+      trainerFilter: "nachbessern",
       importText: "",
       dupPolicy: "reject",
       importErrors: [],
       hermesDirPath: "C:\\Users\\<user>\\ai-103-lernen\\paket",
       importingDir: false,
-      anChatTarget: "agy",
+      // Zuletzt gewaehltes Ziel merken: nach einem Neustart nicht auf Antigravity zurueckspringen.
+      anChatTarget: (() => {
+        try {
+          return localStorage.getItem("examtrainer_an_chat_target") || "agy";
+        } catch {
+          return "agy";
+        }
+      })(),
       anChatSending: false,
       anChatStatus: null,
       loesungsweg: {},
       loesungswegSending: false,
+      rueckfrage: {},
+      rueckfrageSending: false,
+      voiceState: "idle", // "idle" | "recording" | "transcribing"
+      voiceTarget: null, // "loesungsweg" | "rueckfrage"
       bewertungen: [],
       autoRevealOnNext: this.storage?.getItem?.("examtrainer_auto_reveal_next") === "1"
     };
 
+    this.mediaRecorder = null;
+    this.mediaStream = null;
+    this.audioChunks = [];
+    this.serverStateReady = false;
+    this.statePushTimer = null;
     this.applyTheme();
     this.bindEvents();
     this.render();
     this.loadServerPacks();
     this.bewertungsPoll = null;
     this.loadBewertungen();
+    this.syncServerState();
   }
 
   /** Holt die Lösungsweg-Bewertungen (#9) und fragt nach, solange eine offen ist. */
   async loadBewertungen() {
     try {
       const res = await fetch(`/api/bewertungen?exam=${encodeURIComponent(this.state.activeExam)}`);
-      if (!res.ok) return;
+      if (!res.ok) throw new Error("Status nicht verfügbar");
       const data = await res.json();
       const liste = Array.isArray(data.bewertungen) ? data.bewertungen : [];
-      const changed = JSON.stringify(liste) !== JSON.stringify(this.ui.bewertungen);
+      // Statusimpulse dürfen eine laufende Eingabe nicht durch erneutes Rendern unterbrechen.
+      const content = entries => JSON.stringify(entries, (key, value) =>
+        key === "phase" || key === "signalAm" ? undefined : value);
+      const changed = content(liste) !== content(this.ui.bewertungen);
       this.ui.bewertungen = liste;
+      // „Gesendet, Antwort erscheint hier“ ist erledigt, sobald die Antwort da ist.
+      const flash = this.ui.flash;
+      if (changed && flash?.ort && flash.type === "success" && !liste.some((e) => e.questionId === flash.questionId && e.status === "offen")) this.ui.flash = null;
       if (changed) this.render();
+      refreshProgress(this.rootEl, liste);
       const offen = liste.some((e) => e.status === "offen" && Date.now() - Date.parse(e.erstelltAm) < 60 * 60 * 1000);
       if (offen && !this.bewertungsPoll) {
         this.bewertungsPoll = setInterval(() => this.loadBewertungen(), 4000);
@@ -194,7 +227,7 @@ class ExamTrainerApp {
         this.bewertungsPoll = null;
       }
     } catch {
-      // Ohne lokalen Server keine Bewertungen.
+      refreshProgress(this.rootEl, this.ui.bewertungen, true);
     }
   }
 
@@ -204,19 +237,20 @@ class ExamTrainerApp {
     if (!q) return;
     const begruendung = String(this.ui.loesungsweg[q.id] || "").trim();
     if (begruendung.length < 15) {
-      this.setFlash("error", "Erkläre deinen Lösungsweg in mindestens 15 Zeichen.");
+      this.setFlash("error", "Erkläre deinen Lösungsweg in mindestens 15 Zeichen.", "eingabe", q.id);
       this.render();
       return;
     }
     if (this.session.revealed?.[q.id]) return;
-    // #83: Antwort aus dem Lösungsweg erkennen und ankreuzen; ohne eindeutige Nennung gilt die angeklickte Auswahl.
-    const erkannt = erkenneAntwort(q, begruendung);
+    // Eine bereits angeklickte Auswahl hat immer Vorrang und wird niemals überschrieben.
+    const bereitsGewaehlt = hatAntwort(q, this.session.answers[q.id]);
+    const erkannt = !bereitsGewaehlt ? erkenneAntwort(q, begruendung) : null;
     if (erkannt) {
       const rec = recordAnswer(this.session, q.id, erkannt.antwort);
       if (rec.changed !== false) this.session = rec.session;
     }
     if (!hatAntwort(q, this.session.answers[q.id])) {
-      this.setFlash("error", "Keine Antwort erkannt. Nenne sie im Lösungsweg (z. B. „Antwort B“ oder „Ja, Nein, Ja“) oder klicke sie an.");
+      this.setFlash("error", "Keine Antwort erkannt. Nenne sie im Lösungsweg (z. B. „Antwort B“ oder „Ja, Nein, Ja“) oder klicke sie an.", "eingabe", q.id);
       this.render();
       return;
     }
@@ -224,11 +258,12 @@ class ExamTrainerApp {
     const ziel = allowedTargets.has(this.ui.anChatTarget) ? this.ui.anChatTarget : "agy";
     this.ui.loesungswegSending = true;
     this.ui.anChatStatus = null;
+    this.ui.flash = null;
     this.render();
     try {
       const sync = await this.syncAgentContext();
       if (!sync.ok || !sync.snapshotToken) {
-        this.ui.anChatStatus = { ok: false, status: "fehler", questionId: q.id, text: "Lokaler Server nicht erreichbar (ExamTrainer über http://127.0.0.1:4173 öffnen)." };
+        this.ui.anChatStatus = { ok: false, status: "fehler", ort: "eingabe", questionId: q.id, text: "Lokaler Server nicht erreichbar (ExamTrainer über http://127.0.0.1:4173 öffnen)." };
         return;
       }
       const res = await fetch("/api/an-chat", {
@@ -250,46 +285,221 @@ class ExamTrainerApp {
           }
         }
         const erkanntText = erkannt ? `Erkannt: ${erkannt.anzeige}. ` : "";
-        this.setFlash("success", `${erkanntText}Aufgelöst und an ${ziel} gesendet. Die Bewertung erscheint hier, sobald die KI sie zurückschreibt.`);
+        this.setFlash("success", `${erkanntText}Aufgelöst und an ${ziel} gesendet. Die Bewertung erscheint hier, sobald die KI sie zurückschreibt.`, "eingabe", q.id);
         await this.loadBewertungen();
       } else {
         this.ui.anChatStatus = {
           ok: false,
           status: typeof data.status === "string" ? data.status : "fehler",
-          questionId: q.id,
+          ort: "eingabe", questionId: q.id,
           text: (typeof data.error === "string" && data.error) || "Versand fehlgeschlagen."
         };
       }
     } catch {
-      this.ui.anChatStatus = { ok: false, status: "nicht_bestaetigt", questionId: q.id, text: "Zustellung nicht bestätigt (Verbindungsfehler). Prüfe zuerst den Zielchat." };
+      this.ui.anChatStatus = { ok: false, status: "nicht_bestaetigt", ort: "eingabe", questionId: q.id, text: "Zustellung nicht bestätigt (Verbindungsfehler). Prüfe zuerst den Zielchat." };
     } finally {
       this.ui.loesungswegSending = false;
       this.render();
     }
   }
 
+  async submitRueckfrage() {
+    if (this.ui.rueckfrageSending || this.ui.loesungswegSending || this.ui.anChatSending || !this.session) return;
+    const q = getCurrentQuestion(this.session);
+    if (!q || this.session.modus === "simulation") return;
+    const rueckfrage = String(this.ui.rueckfrage[q.id] || "").trim();
+    if (rueckfrage.length < 5) {
+      this.setFlash("error", "Formuliere deine Rückfrage bitte in mindestens 5 Zeichen.", "eingabe", q.id);
+      this.render();
+      return;
+    }
+    const allowedTargets = new Set(["agy", "claude", "codex", "hermes"]);
+    const ziel = allowedTargets.has(this.ui.anChatTarget) ? this.ui.anChatTarget : "agy";
+    this.ui.rueckfrageSending = true;
+    this.ui.anChatStatus = null;
+    this.ui.flash = null;
+    this.render();
+    try {
+      const sync = await this.syncAgentContext();
+      if (!sync.ok || !sync.snapshotToken) {
+        this.ui.anChatStatus = {
+          ok: false,
+          status: "fehler",
+          ort: "eingabe", questionId: q.id,
+          text: "Lokaler Server nicht erreichbar oder Origin nicht erlaubt."
+        };
+        return;
+      }
+      const res = await fetch("/api/an-chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "If-Match": sync.snapshotToken },
+        body: JSON.stringify({ ziel, rueckfrage })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (data.ok) {
+        delete this.ui.rueckfrage[q.id];
+        this.setFlash("success", `Rückfrage an ${ziel} gesendet. Die Antwort erscheint hier, sobald die KI sie zurückschreibt.`, "eingabe", q.id);
+        await this.loadBewertungen();
+      } else {
+        this.ui.anChatStatus = {
+          ok: false,
+          status: typeof data.status === "string" ? data.status : "fehler",
+          ort: "eingabe", questionId: q.id,
+          text: (typeof data.error === "string" && data.error) || "Rückfrage konnte nicht gesendet werden."
+        };
+      }
+    } catch {
+      this.ui.anChatStatus = {
+        ok: false,
+        status: "nicht_bestaetigt",
+        ort: "eingabe", questionId: q.id,
+        text: "Zustellung der Rückfrage nicht bestätigt (Verbindungsfehler)."
+      };
+    } finally {
+      this.ui.rueckfrageSending = false;
+      this.render();
+    }
+  }
+
+  stopMediaTracks() {
+    if (this.mediaStream) {
+      for (const track of this.mediaStream.getTracks()) {
+        try {
+          track.stop();
+        } catch {
+          // ignore
+        }
+      }
+      this.mediaStream = null;
+    }
+  }
+
+  async toggleVoiceRecording(targetField) {
+    if (!this.session) return;
+    const q = getCurrentQuestion(this.session);
+    if (!q) return;
+
+    // Laufende Aufnahme stoppen -> Transkription starten
+    if (this.ui.voiceState === "recording" && this.mediaRecorder) {
+      try {
+        this.mediaRecorder.stop();
+      } catch {
+        this.stopMediaTracks();
+        this.ui.voiceState = "idle";
+        this.ui.voiceTarget = null;
+        this.render();
+      }
+      return;
+    }
+
+    if (this.ui.voiceState === "transcribing") return;
+
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      this.setFlash("error", "Mikrofon-Aufnahme ist in diesem Browser nicht verfügbar (bitte über https://…ts.net oder 127.0.0.1 öffnen).", "eingabe", q.id);
+      this.render();
+      return;
+    }
+
+    const qid = q.id;
+    const field = targetField === "rueckfrage" ? "rueckfrage" : "loesungsweg";
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      this.mediaStream = stream;
+      const preferredMimes = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus", "audio/ogg"];
+      const mimeType = preferredMimes.find((m) => MediaRecorder.isTypeSupported(m)) || "";
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      this.mediaRecorder = recorder;
+      this.audioChunks = [];
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) this.audioChunks.push(ev.data);
+      };
+
+      recorder.onstop = async () => {
+        this.stopMediaTracks();
+        this.mediaRecorder = null;
+        const blobType = recorder.mimeType || mimeType || "audio/webm";
+        const blob = new Blob(this.audioChunks, { type: blobType });
+        this.audioChunks = [];
+        if (blob.size < 100) {
+          this.ui.voiceState = "idle";
+          this.ui.voiceTarget = null;
+          this.setFlash("error", "Aufnahme war zu kurz.", "eingabe", q.id);
+          this.render();
+          return;
+        }
+        this.ui.voiceState = "transcribing";
+        this.render();
+        try {
+          const lang = this.state.language === "en" ? "en" : "de";
+          const res = await fetch(`/api/transkribieren?lang=${encodeURIComponent(lang)}`, {
+            method: "POST",
+            headers: { "Content-Type": blobType.split(";")[0] || "audio/webm" },
+            body: blob
+          });
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data.ok && typeof data.text === "string" && data.text.trim()) {
+            const store = field === "rueckfrage" ? this.ui.rueckfrage : this.ui.loesungsweg;
+            const prev = String(store[qid] || "").trim();
+            store[qid] = prev ? `${prev} ${data.text.trim()}` : data.text.trim();
+            this.ui.flash = null;
+          } else {
+            this.setFlash("error", data.error || "Sprachtranskription fehlgeschlagen.", "eingabe", q.id);
+          }
+        } catch {
+          this.setFlash("error", "Transkriptions-Endpunkt nicht erreichbar.", "eingabe", q.id);
+        } finally {
+          this.ui.voiceState = "idle";
+          this.ui.voiceTarget = null;
+          this.render();
+        }
+      };
+
+      recorder.start();
+      this.ui.voiceState = "recording";
+      this.ui.voiceTarget = field;
+      this.ui.flash = null;
+      this.render();
+    } catch {
+      this.stopMediaTracks();
+      this.ui.voiceState = "idle";
+      this.ui.voiceTarget = null;
+      this.setFlash("error", "Mikrofonzugriff wurde verweigert oder kein Mikrofon gefunden.", "eingabe", q.id);
+      this.render();
+    }
+  }
+
   async loadServerPacks() {
+    this.serverPacksReady = false;
     try {
       const listRes = await fetch("/api/packs");
       if (!listRes.ok) return;
+      let vollstaendig = true;
       const listData = await listRes.json();
       const metas = Array.isArray(listData.packs) ? listData.packs : [];
       const loaded = [];
       for (const m of metas) {
         if (!m?.paketId) continue;
         const r = await fetch(`/api/packs/${encodeURIComponent(m.paketId)}`);
-        if (!r.ok) continue;
+        if (!r.ok) {
+          vollstaendig = false;
+          continue;
+        }
         const d = await r.json();
         if (d.ok && d.meta && Array.isArray(d.questions)) {
           loaded.push({
             meta: d.meta,
             bereiche: d.bereiche || [],
             fallstudien: d.fallstudien || [],
-            questions: d.questions
+            questions: erkenneSerien(d.questions)
           });
+        } else {
+          vollstaendig = false;
         }
       }
       this.serverPacks = loaded;
+      this.serverPacksReady = vollstaendig;
       this.render();
     } catch {
       // Offline / ohne lokalen Server: still ignorieren
@@ -408,16 +618,109 @@ class ExamTrainerApp {
     document.documentElement.setAttribute("data-theme", this.state.theme);
   }
 
+  stateHasProgress(st) {
+    if (!st || typeof st !== "object" || !st.profiles) return false;
+    return Object.values(st.profiles).some(
+      (p) =>
+        p &&
+        (Object.keys(p.questionHistory || {}).length > 0 ||
+          (p.learningRuns || []).length > 0 ||
+          (p.simulationRuns || []).length > 0 ||
+          Object.keys(p.trainerNotes || {}).length > 0 ||
+          Boolean(p.activeSession))
+    );
+  }
+
+  async pushServerState() {
+    try {
+      const res = await fetch("/api/state", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ state: this.state })
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        if (data?.updatedAt) {
+          try {
+            this.storage?.setItem?.("examtrainer_state_synced_at", data.updatedAt);
+          } catch {
+            // ignore
+          }
+        }
+      }
+    } catch {
+      // Offline / ohne lokalen Server
+    }
+  }
+
+  scheduleServerStatePush() {
+    if (!this.serverStateReady && !this.stateHasProgress(this.state)) return;
+    if (this.statePushTimer) clearTimeout(this.statePushTimer);
+    this.statePushTimer = setTimeout(() => {
+      this.statePushTimer = null;
+      this.pushServerState();
+    }, 300);
+  }
+
+  async syncServerState() {
+    try {
+      const res = await fetch("/api/state");
+      if (!res.ok) {
+        this.serverStateReady = true;
+        return;
+      }
+      const data = await res.json();
+      const serverState = data?.ok && data.state && typeof data.state === "object" ? data.state : null;
+      const serverUpdatedAt = typeof data?.updatedAt === "string" ? data.updatedAt : "";
+      const localSyncedAt = this.storage?.getItem?.("examtrainer_state_synced_at") || "";
+      const localHas = this.stateHasProgress(this.state);
+      const serverHas = this.stateHasProgress(serverState);
+
+      if (serverHas && (!localHas || (serverUpdatedAt && (!localSyncedAt || serverUpdatedAt > localSyncedAt)))) {
+        this.state = normalizeState(serverState);
+        saveState(this.storage, this.state);
+        if (serverUpdatedAt) {
+          try {
+            this.storage?.setItem?.("examtrainer_state_synced_at", serverUpdatedAt);
+          } catch {
+            // ignore
+          }
+        }
+        this.applyTheme();
+        this.serverStateReady = true;
+        this.render();
+        return;
+      }
+
+      this.serverStateReady = true;
+      if (localHas && (!serverHas || !serverUpdatedAt)) {
+        await this.pushServerState();
+      }
+    } catch {
+      this.serverStateReady = true;
+    }
+  }
+
   persist() {
     const ok = saveState(this.storage, this.state);
     if (!ok) {
       this.setFlash("error", "Lernstand konnte nicht im Browser gespeichert werden (localStorage voll oder gesperrt).");
     }
+    this.scheduleServerStatePush();
     return ok;
   }
 
-  setFlash(type, message) {
-    this.ui.flash = { type, message };
+  /** Ohne ort oben auf der Seite, mit ort beim auslösenden Knopf dieser Frage (#328). */
+  setFlash(type, message, ort = null, questionId = null) {
+    this.ui.flash = { type, message, ort, questionId };
+  }
+
+  /** Neue Meldung am Knopf ins Bild holen, aber nur, wenn sie außerhalb liegt. */
+  zeigeNeueMeldung() {
+    const meldungen = [this.ui.flash, this.ui.anChatStatus].filter((m) => m?.ort);
+    const neu = meldungen.some((m) => !this.gezeigteMeldungen?.includes(m));
+    this.gezeigteMeldungen = meldungen;
+    if (neu) document.querySelector("[data-meldung]")?.scrollIntoView({ block: "nearest" });
   }
 
   getAllQuestions(examCode = this.state.activeExam, { respectPortfolio = true } = {}) {
@@ -431,6 +734,14 @@ class ExamTrainerApp {
     const profile = this.state.profiles[examCode];
     const history = profile?.questionHistory || {};
     return this.getAllQuestions(examCode, { respectPortfolio: true }).filter((q) => !history[q.id]?.gemeldetGesperrt);
+  }
+
+  /** Falsche Fragen der letzten Durchläufe, auch aus inzwischen ausgeschalteten Sammlungen (#333). */
+  getWrongQuestions(examCode = this.state.activeExam) {
+    return selectWrongFromRecentRuns(
+      this.getAllQuestions(examCode, { respectPortfolio: false }),
+      this.state.profiles[examCode]
+    );
   }
 
   stopTimer() {
@@ -447,6 +758,49 @@ class ExamTrainerApp {
     this.persist();
   }
 
+  /**
+   * Setzt die gespeicherte Sitzung fort. Lokale Pakete kommen nach dem Neuladen später an:
+   * Fehlen Fragen, wird erst geladen, statt die Liste zu kürzen und so zu speichern (#358).
+   */
+  async resumeSavedSession() {
+    if (this.resuming) return;
+    this.resuming = true;
+    try {
+      const examCode = this.state.activeExam;
+      const fehlende = () => {
+        const vorhanden = new Set(this.getAllQuestions(examCode, { respectPortfolio: false }).map((q) => q.id));
+        return (this.state.profiles[examCode]?.activeSession?.questionIds || []).filter((id) => !vorhanden.has(id)).length;
+      };
+      if (fehlende() > 0 && !this.serverPacksReady) await this.loadServerPacks();
+      if (this.session || this.state.activeExam !== examCode) return;
+
+      const saved = this.state.profiles[examCode]?.activeSession;
+      const fehlt = fehlende();
+      if (fehlt > 0 && !this.serverPacksReady) {
+        this.setFlash("error", `${fehlt} von ${saved.questionIds.length} Fragen sind gerade nicht geladen. Dein Durchlauf bleibt gespeichert. Lade die Seite neu und klicke dann wieder auf „Fortsetzen“.`);
+        this.render();
+        return;
+      }
+      const restored = rehydrateSession(saved, this.getAllQuestions(examCode, { respectPortfolio: false }));
+      if (!restored) {
+        this.state = saveActiveSessionToState(this.state, examCode, null);
+        this.persist();
+        this.setFlash("error", "Gespeicherte Sitzung konnte nicht wiederhergestellt werden (Fragenpaket eventuell gelöscht).");
+        this.render();
+        return;
+      }
+      this.session = restored;
+      this.ui.pickedSourceId = null;
+      this.ui.showReportForm = false;
+      this.ui.flash = null;
+      this.view = "session";
+      this.startTimer();
+      this.render();
+    } finally {
+      this.resuming = false;
+    }
+  }
+
   pauseCurrentSession() {
     if (this.session && !this.session.finished) {
       this.stopTimer();
@@ -457,28 +811,35 @@ class ExamTrainerApp {
 
   startTimer() {
     this.stopTimer();
-    let ticks = 0;
+    let lastTick = Date.now();
+    let lastSave = lastTick;
     this.timerHandle = setInterval(() => {
       if (!this.session || this.session.finished) {
         this.stopTimer();
         return;
       }
+      const now = Date.now();
+      const elapsed = Math.floor((now - lastTick) / 1000);
+      if (elapsed < 1) return;
+      lastTick += elapsed * 1000;
+      const delta = this.session.remainingSec === null ? elapsed : Math.min(elapsed, this.session.remainingSec);
       const prevSims = this.state.profiles[this.session.pruefung]?.simulationRuns || [];
-      const wasFinished = this.session.finished;
-      this.session = tickTimer(this.session, 1, prevSims);
-      ticks += 1;
+      this.session = tickTimer(this.session, delta, prevSims);
 
-      if (!wasFinished && this.session.finished && this.session.summary) {
+      if (this.session.finished && this.session.summary) {
         this.completeAndPersistSession();
         this.render();
         return;
       }
 
-      if (ticks % 5 === 0) {
+      if (now - lastSave >= 5000) {
         this.persistSessionSnapshot();
+        lastSave = now;
       }
 
       // Leichtgewichtiges Timer-Update ohne Fokusverlust in Formularen
+      const learnEl = document.getElementById("learn-elapsed");
+      if (learnEl) learnEl.textContent = `${this.session.learnDurationSec} s`;
       const timerEl = document.getElementById("exam-timer");
       if (timerEl && this.session.modus === "simulation") {
         const sec = this.session.remainingSec;
@@ -497,34 +858,34 @@ class ExamTrainerApp {
     this.stopTimer();
     if (!this.session || !this.session.summary) return;
     const qById = Object.fromEntries(this.session.questions.map((q) => [q.id, q]));
-    this.state = recordCompletedRun(this.state, this.session.summary, qById);
+    this.state = recordCompletedRun(this.state, this.session.summary, qById, this.session);
     this.state = saveActiveSessionToState(this.state, this.session.pruefung, null);
     this.persist();
     this.lastSummary = this.session.summary;
     this.ui.showWrongReview = false;
+    this.ui.selectedRunId = null;
     this.view = "auswertung";
   }
 
-  startNewSession(modus, { domainFilter = "", formFilter = "", count = null, durationMinutes = 35, orderMode = "sammlung" } = {}) {
+  startNewSession(modus, { domainFilter = "", formFilter = "", count = null, durationMinutes = 35, orderMode = "sammlung", repeatQuestions = null } = {}) {
     const examCode = this.state.activeExam;
     const profileState = this.state.profiles[examCode];
     let pool = this.getActiveQuestions(examCode);
 
-    if (modus === "schwaechen") {
-      pool = selectWeaknessQuestions(this.getActiveQuestions(examCode), profileState.questionHistory, 12);
-    } else {
-      if (modus === "simulation") {
-        // Fragen ohne hinterlegte Lösung oder reine Selbsttest-Bildfragen im Prüfungsmodus nicht automatisch werten
-        pool = pool.filter((q) => q.hatLoesung !== false && q.form !== "selbsttest");
-      }
-      if (domainFilter) pool = pool.filter((q) => q.bereich === domainFilter);
-      if (formFilter) pool = pool.filter((q) => q.form === formFilter);
-      pool = orderQuestions(pool, orderMode, { questionHistory: profileState.questionHistory || {} });
-      if (count && count > 0 && pool.length > count) {
-        pool = pool.slice(0, count);
-      }
+    if (modus === "simulation") {
+      // Fragen ohne hinterlegte Lösung oder reine Selbsttest-Bildfragen im Prüfungsmodus nicht automatisch werten
+      pool = pool.filter((q) => q.hatLoesung !== false && q.form !== "selbsttest");
+    }
+    if (domainFilter) pool = pool.filter((q) => q.bereich === domainFilter);
+    if (formFilter) pool = pool.filter((q) => q.form === formFilter);
+    pool = orderQuestions(pool, orderMode, { questionHistory: profileState.questionHistory || {} });
+    if (modus === "simulation") {
+      pool = waehlePruefungsfragen(pool, count); // Fallstudien und Ja/Nein-Fälle nur vollständig (#366)
+    } else if (count && count > 0 && pool.length > count) {
+      pool = pool.slice(0, count);
     }
 
+    if (repeatQuestions) pool = repeatQuestions;
     if (pool.length === 0) {
       this.setFlash("error", "Keine passenden aktiven Fragen für diese Auswahl gefunden.");
       this.render();
@@ -545,7 +906,33 @@ class ExamTrainerApp {
       seenBeforeIds,
       orderMode,
       // Wie im Testcenter liegt die Fallstudie in der Simulation mal vor, mal nach den Einzelfragen (#403)
-      caseStudyPosition: modus === "simulation" && Math.random() < 0.5 ? "anfang" : "ende"
+      caseStudyPosition: (repeatQuestions ? Boolean(pool[0].fallstudieId) : modus === "simulation" && Math.random() < 0.5)
+        ? "anfang" : "ende"
+    });
+    this.persistSessionSnapshot();
+    this.ui.pickedSourceId = null;
+    this.ui.showReportForm = false;
+    this.ui.flash = null;
+    this.view = "session";
+    this.startTimer();
+    this.render();
+  }
+
+  startCustomPracticeSession(pool) {
+    const examCode = this.state.activeExam;
+    const profileState = this.state.profiles[examCode];
+    const seenBeforeIds = new Set(
+      Object.entries(profileState.questionHistory || {})
+        .filter(([, h]) => (h.versuche || 0) > 0)
+        .map(([id]) => id)
+    );
+    this.session = createSession({
+      modus: "lernmodus",
+      pruefung: examCode,
+      questions: pool,
+      durationMinutes: 0,
+      seenBeforeIds,
+      orderMode: "sammlung"
     });
     this.persistSessionSnapshot();
     this.ui.pickedSourceId = null;
@@ -566,28 +953,26 @@ class ExamTrainerApp {
       STARTER_PACKS_BY_EXAM,
       this.serverPacks
     );
-    const weakQuestions = selectWeaknessQuestions(
-      allQuestions,
-      this.state.profiles[examCode]?.questionHistory || {},
-      12
-    );
+    const wrongQuestions = this.getWrongQuestions(examCode);
     const caseStudiesMap = this.getCaseStudiesMap(examCode);
 
     const fokus = typeof document !== "undefined" ? document.activeElement : null;
-    const fokusId = fokus && fokus.id === "input-loesungsweg" ? fokus.id : null;
+    const fokusId = ["input-loesungsweg", "input-rueckfrage", "input-learn-search"].includes(fokus?.id) ? fokus.id : null;
     const auswahl = fokusId ? [fokus.selectionStart, fokus.selectionEnd, fokus.scrollTop] : null;
     this.rootEl.innerHTML = renderApp({
       state: this.state,
       view: this.view,
       session: this.session,
       allQuestions,
+      reviewQuestions: ["home", "auswertung"].includes(this.view) ? this.getAllQuestions(examCode, { respectPortfolio: false }) : allQuestions,
       activeQuestions,
       availablePacks,
-      weakQuestions,
+      wrongQuestions,
       caseStudiesMap,
       lastSummary: this.lastSummary,
       ui: this.ui
     });
+    mountReader(this.rootEl);
     if (fokusId) {
       const el = document.getElementById(fokusId);
       if (el) {
@@ -595,6 +980,7 @@ class ExamTrainerApp {
         try { el.setSelectionRange(auswahl[0], auswahl[1]); el.scrollTop = auswahl[2]; } catch { /* kein Textfeld */ }
       }
     }
+    this.zeigeNeueMeldung();
     this.syncAgentContext();
   }
 
@@ -619,9 +1005,9 @@ class ExamTrainerApp {
       } else if (el.id === "select-sim-order") {
         this.ui.simOrder = el.value;
       } else if (el.id === "input-sim-minutes") {
-        this.ui.simMinutes = Math.max(1, Number(el.value) || 35);
+        this.ui.simMinutes = Math.max(1, Number(el.value) || PROFILES[this.state.activeExam].defaultExamMinutes);
       } else if (el.id === "input-sim-count") {
-        this.ui.simCount = Math.max(1, Number(el.value) || 10);
+        this.ui.simCount = Number(el.value) >= 1 ? Number(el.value) : null;
       } else if (el.id === "select-trainer-question") {
         this.ui.trainerQuestionId = el.value;
         this.render();
@@ -631,6 +1017,12 @@ class ExamTrainerApp {
         const val = String(el.value || "").toLowerCase();
         if (val === "agy" || val === "claude" || val === "codex" || val === "hermes") {
           this.ui.anChatTarget = val;
+          // Auswahl merken, damit ein Neustart nicht wieder auf Antigravity springt.
+          try {
+            localStorage.setItem("examtrainer_an_chat_target", val);
+          } catch {
+            // Speichern nicht möglich (privater Modus): Auswahl gilt nur für diese Sitzung.
+          }
         }
       } else if (el.id === "chk-auto-reveal-next") {
         this.ui.autoRevealOnNext = Boolean(el.checked);
@@ -661,7 +1053,10 @@ class ExamTrainerApp {
             this.lastSummary = null;
             this.state = res.state;
             this.persist();
-            this.applyTheme();
+            this.mediaRecorder = null;
+    this.mediaStream = null;
+    this.audioChunks = [];
+    this.applyTheme();
             this.view = "home";
             this.setFlash("success", "Lernstand-Backup erfolgreich wiederhergestellt.");
           }
@@ -670,8 +1065,29 @@ class ExamTrainerApp {
       }
     });
 
+    this.rootEl.addEventListener("submit", (event) => {
+      const form = event.target;
+      if (form.id !== "learn-search-form") return;
+      const search = form.elements.namedItem("terms");
+      const query = search.value.trim();
+      if (!query) {
+        event.preventDefault();
+        search.focus();
+        return;
+      }
+      search.value = query;
+      this.ui.learnSearch = query;
+      if (event.submitter?.id === "btn-learn-search-tab") return;
+      event.preventDefault();
+      const url = new URL(form.action);
+      url.searchParams.set("terms", query);
+      window.open(url.href, "_blank", "popup,noopener,noreferrer,width=900,height=780");
+    });
+
     this.rootEl.addEventListener("input", (event) => {
-      if (event.target.id === "input-pack-json") {
+      if (event.target.id === "input-learn-search") {
+        this.ui.learnSearch = event.target.value;
+      } else if (event.target.id === "input-pack-json") {
         this.ui.importText = event.target.value;
       } else if (event.target.id === "input-hermes-dir") {
         this.ui.hermesDirPath = event.target.value;
@@ -680,7 +1096,21 @@ class ExamTrainerApp {
         const hinweisEl = this.rootEl.querySelector("#loesungsweg-erkannt");
         const frage = this.session ? getCurrentQuestion(this.session) : null;
         if (hinweisEl && frage && frage.id === event.target.dataset.qid) {
-          hinweisEl.textContent = erkennungsHinweis(frage, event.target.value);
+          hinweisEl.textContent = erkennungsHinweis(frage, event.target.value, hatAntwort(frage, this.session.answers[frage.id]));
+        }
+      } else if (event.target.id === "input-rueckfrage" && event.target.dataset.qid) {
+        this.ui.rueckfrage[event.target.dataset.qid] = event.target.value;
+      }
+    });
+
+    this.rootEl.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+        if (event.target.id === "input-loesungsweg") {
+          event.preventDefault();
+          this.submitLoesungsweg();
+        } else if (event.target.id === "input-rueckfrage") {
+          event.preventDefault();
+          this.submitRueckfrage();
         }
       }
     });
@@ -777,6 +1207,7 @@ class ExamTrainerApp {
         if (this.view === "session" && this.session && !this.session.finished) {
           this.pauseCurrentSession();
         }
+        if (this.session?.postExamReview) this.session = null;
         this.view = targetView;
         this.ui.flash = null;
         this.render();
@@ -788,27 +1219,9 @@ class ExamTrainerApp {
         this.setFlash("success", "Sitzung pausiert und gespeichert — du kannst sie jederzeit auf der Startseite fortsetzen.");
         this.render();
         break;
-      case "resume-session": {
-        const examCode = this.state.activeExam;
-        const saved = this.state.profiles[examCode]?.activeSession;
-        const pool = this.getAllQuestions(examCode, { respectPortfolio: false });
-        const restored = rehydrateSession(saved, pool);
-        if (!restored) {
-          this.state = saveActiveSessionToState(this.state, examCode, null);
-          this.persist();
-          this.setFlash("error", "Gespeicherte Sitzung konnte nicht wiederhergestellt werden (Fragenpaket eventuell gelöscht).");
-          this.render();
-          break;
-        }
-        this.session = restored;
-        this.ui.pickedSourceId = null;
-        this.ui.showReportForm = false;
-        this.ui.flash = null;
-        this.view = "session";
-        this.startTimer();
-        this.render();
+      case "resume-session":
+        this.resumeSavedSession();
         break;
-      }
       case "discard-session":
         this.stopTimer();
         this.session = null;
@@ -832,18 +1245,24 @@ class ExamTrainerApp {
       case "toggle-theme":
         this.state = { ...this.state, theme: this.state.theme === "dark" ? "light" : "dark" };
         this.persist();
-        this.applyTheme();
+        this.mediaRecorder = null;
+    this.mediaStream = null;
+    this.audioChunks = [];
+    this.applyTheme();
         this.render();
         break;
       case "start-simulation": {
         const minInput = document.getElementById("input-sim-minutes");
         const cntInput = document.getElementById("input-sim-count");
         const ordInput = document.getElementById("select-sim-order");
-        const mins = Math.max(1, Number(minInput?.value || this.ui.simMinutes) || 35);
-        const cnt = Math.max(1, Number(cntInput?.value || this.ui.simCount) || 15);
+        const vorgabe = PROFILES[this.state.activeExam];
+        const mins = Math.max(1, Number(minInput?.value || this.ui.simMinutes) || vorgabe.defaultExamMinutes);
+        const eingabe = Number(cntInput ? cntInput.value : this.ui.simCount);
+        const festeZahl = eingabe >= 1 ? eingabe : null;
+        const cnt = festeZahl ?? zufaelligeFragenzahl(vorgabe.examQuestionRange);
         const ord = ordInput?.value || this.ui.simOrder || "zufall";
         this.ui.simMinutes = mins;
-        this.ui.simCount = cnt;
+        this.ui.simCount = festeZahl;
         this.ui.simOrder = ord;
         this.startNewSession("simulation", { count: cnt, durationMinutes: mins, orderMode: ord });
         break;
@@ -862,9 +1281,11 @@ class ExamTrainerApp {
         });
         break;
       }
-      case "start-weakness":
-        this.startNewSession("schwaechen");
+      case "start-wrong": {
+        const falsche = this.getWrongQuestions();
+        if (falsche.length > 0) this.startNewSession("schwaechen", { repeatQuestions: falsche });
         break;
+      }
       case "practice-form":
         this.startNewSession("lernmodus", { formFilter: el.dataset.form });
         break;
@@ -881,8 +1302,14 @@ class ExamTrainerApp {
         const cur = Array.isArray(this.session.answers[q.id]) ? [...this.session.answers[q.id]] : [];
         const key = el.dataset.key;
         const idx = cur.indexOf(key);
+        // Wie im Testcenter: die Zahl der Ankreuzungen ist begrenzt ("Wählen Sie zwei").
+        // Dadurch ist Alles-Ankreuzen nicht möglich und es braucht keinen Punktabzug.
+        const grenze = Number.isInteger(q.auswahlAnzahl)
+          ? q.auswahlAnzahl
+          : (q.optionen || []).filter((o) => o && o.richtig).length;
         if (idx >= 0) cur.splice(idx, 1);
-        else cur.push(key);
+        else if (cur.length < grenze) cur.push(key);
+        else break; // Grenze erreicht: weitere Auswahl wird nicht übernommen
         this.session = recordAnswer(this.session, q.id, cur).session;
         this.render();
         break;
@@ -932,6 +1359,7 @@ class ExamTrainerApp {
         if (this.session) {
           this.session = { ...this.session, learnOpen: !this.session.learnOpen };
           this.render();
+          if (this.session.learnOpen) this.rootEl.querySelector("#input-learn-search")?.focus();
         }
         break;
       case "toggle-flag":
@@ -945,7 +1373,7 @@ class ExamTrainerApp {
         if (!this.session) break;
         const res = revealCurrentAnswer(this.session);
         if (res.error) {
-          this.setFlash("error", res.error);
+          this.setFlash("error", res.error, "aktionen", getCurrentQuestion(this.session)?.id);
         } else {
           this.session = res.session;
           const q = getCurrentQuestion(this.session);
@@ -967,6 +1395,7 @@ class ExamTrainerApp {
         // #83: frischer Versuch – Entwurf und Statusmeldung weg; frühere Bewertungen erst nach dem Auflösen wieder zeigen.
         delete this.ui.loesungsweg[q.id];
         if (this.ui.anChatStatus?.questionId === q.id) this.ui.anChatStatus = null;
+        if (this.ui.flash?.ort) this.ui.flash = null;
         this.render();
         break;
       }
@@ -1006,14 +1435,17 @@ class ExamTrainerApp {
         const wasLast = this.session.currentIndex === this.session.questions.length - 1;
         this.session = confirmSeriesAndAdvance(this.session);
         if (wasLast) {
-          this.session = { ...this.session, reviewMode: true };
+          this.session = { ...this.session, reviewMode: true, learnOpen: false };
         }
+        this.persistSessionSnapshot(); // Sperre sofort sichern, damit Neuladen kein Zurück erlaubt
+        this.ui.reviewFilter = "all";
         this.render();
         break;
       }
       case "open-review":
-        if (this.session) {
-          this.session = { ...this.session, reviewMode: true };
+        // Ja/Nein-Fälle haben im Prüfungsmodus wie im Testcenter keine Überprüfungsseite
+        if (this.session && !(this.session.modus === "simulation" && getCurrentQuestion(this.session)?.form === "serie")) {
+          this.session = { ...this.session, reviewMode: true, learnOpen: false };
           this.render();
         }
         break;
@@ -1054,6 +1486,74 @@ class ExamTrainerApp {
         this.render();
         break;
       }
+      case "open-run": {
+        this.ui.selectedRunId = el.dataset.run;
+        this.ui.flash = null;
+        this.render();
+        break;
+      }
+      case "practice-run-wrong": {
+        // Falsche und teilweise richtige Fragen eines Versuchs neu beantworten, mit Auflösung und Rückfragen
+        if (this.view !== "auswertung" || (this.session && !this.session.finished)) break;
+        const profile = this.state.profiles[this.state.activeExam];
+        const run = [...profile.simulationRuns, ...profile.learningRuns].find((item) => item.id === el.dataset.run);
+        const vorhanden = new Map(this.getAllQuestions(this.state.activeExam, { respectPortfolio: false }).map((q) => [q.id, q]));
+        const falsche = (run?.versuchsdaten?.fragen || [])
+          .filter((item) => !item.richtig)
+          .map((item) => vorhanden.get(item.id))
+          .filter(Boolean);
+        if (profile.activeSession || falsche.length === 0) {
+          this.setFlash("error", profile.activeSession
+            ? "Schließe zuerst die gespeicherte laufende Sitzung ab."
+            : "Die falschen Fragen dieses Versuchs sind gerade nicht verfügbar.");
+          this.render();
+          break;
+        }
+        this.startNewSession("lernmodus", { repeatQuestions: falsche });
+        break;
+      }
+      case "review-run-question":
+      case "repeat-run": {
+        if (this.view !== "auswertung" || (this.session && !this.session.finished)) break;
+        const examCode = this.state.activeExam;
+        const profile = this.state.profiles[examCode];
+        const run = [...profile.simulationRuns, ...profile.learningRuns].find((item) => item.id === el.dataset.run);
+        if (!run?.versuchsdaten) break;
+        if (action === "repeat-run") {
+          if (run.modus !== "simulation") break;
+          const questions = new Map(this.getActiveQuestions(examCode)
+            .filter((question) => question.hatLoesung !== false && question.form !== "selbsttest")
+            .map((question) => [question.id, question]));
+          const repeatQuestions = run.versuchsdaten.fragen.map((item) => questions.get(item.id));
+          if (profile.activeSession || repeatQuestions.some((question) => !question)) {
+            this.setFlash("error", profile.activeSession
+              ? "Schließe zuerst die gespeicherte laufende Sitzung ab."
+              : "Mindestens eine Frage dieses Versuchs ist im aktiven Fragenpool nicht verfügbar.");
+            this.render();
+            break;
+          }
+          this.startNewSession("simulation", {
+            repeatQuestions, durationMinutes: run.versuchsdaten.zeitlimitSekunden / 60
+          });
+          break;
+        }
+        const item = run.versuchsdaten.fragen.find((entry) => entry.id === el.dataset.question);
+        const question = this.getAllQuestions(examCode, { respectPortfolio: false }).find((entry) => entry.id === item?.id);
+        if (!question) break;
+        const session = createSession({ modus: "lernmodus", pruefung: examCode, questions: [question] });
+        this.session = {
+          ...session,
+          finished: true,
+          postExamReview: true,
+          answers: { [question.id]: item.antwort },
+          revealed: { [question.id]: evaluateAnswer(question, item.antwort) }
+        };
+        this.ui.selectedRunId = run.id;
+        this.ui.anChatStatus = null;
+        this.view = "session";
+        this.render();
+        break;
+      }
       case "toggle-wrong-review":
         this.ui.showWrongReview = !this.ui.showWrongReview;
         this.render();
@@ -1080,6 +1580,51 @@ class ExamTrainerApp {
         this.setFlash("success", `Frage ${el.dataset.qid} wurde wieder entsperrt.`);
         this.render();
         break;
+      case "trainer-filter": {
+        const f = el.dataset.filter;
+        if (f === "nachbessern" || f === "alle" || f === "sicher") {
+          this.ui.trainerFilter = f;
+          this.render();
+        }
+        break;
+      }
+      case "train-trainer-single": {
+        const qid = el.dataset.qid;
+        const pool = this.getActiveQuestions().filter((item) => item.id === qid);
+        if (pool.length === 0) {
+          this.setFlash("error", "Diese Frage ist im aktuellen Portfolio nicht aktiv.");
+          this.render();
+          break;
+        }
+        this.startCustomPracticeSession(pool);
+        break;
+      }
+      case "train-trainer-questions":
+      case "train-trainer-topic": {
+        const examCode = this.state.activeExam;
+        const topic = el.dataset.topic || "";
+        const bewertet = (this.ui.bewertungen || [])
+          .filter((e) => e && e.status === "bewertet" && e.bewertung && (!e.exam || e.exam === examCode))
+          .sort((a, b) => String(a.bewertung.bewertetAm || "").localeCompare(String(b.bewertung.bewertetAm || "")));
+        const neueste = new Map();
+        for (const e of bewertet) if (e.questionId) neueste.set(e.questionId, e);
+        const filtered = [...neueste.values()]
+          .filter((e) =>
+            topic
+              ? (e.bewertung.thema || "Sonstiges") === topic
+              : e.bewertung.urteil !== "richtig" || e.bewertung.tiefe <= 2
+          )
+          .sort((a, b) => a.bewertung.tiefe - b.bewertung.tiefe);
+        const qMap = new Map(this.getActiveQuestions().map((q) => [q.id, q]));
+        const pool = filtered.map((e) => qMap.get(e.questionId)).filter(Boolean);
+        if (pool.length === 0) {
+          this.setFlash("error", "Keine passenden Fragen im aktiven Portfolio gefunden.");
+          this.render();
+          break;
+        }
+        this.startCustomPracticeSession(pool);
+        break;
+      }
       case "save-trainer": {
         const qid = el.dataset.qid;
         const q = this.getActiveQuestions().find((item) => item.id === qid);
@@ -1135,6 +1680,14 @@ class ExamTrainerApp {
       }
       case "submit-loesungsweg": {
         this.submitLoesungsweg();
+        break;
+      }
+      case "submit-rueckfrage": {
+        this.submitRueckfrage();
+        break;
+      }
+      case "toggle-voice": {
+        this.toggleVoiceRecording(el.dataset.voiceTarget || "loesungsweg");
         break;
       }
       case "dismiss-an-chat-status": {

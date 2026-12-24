@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="ExamTrainer">
+  <defs>
+    <linearGradient id="et-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1E40AF"/>
+      <stop offset="55%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#06B6D4"/>
+    </linearGradient>
+    <linearGradient id="et-spark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FDE047"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded App Tile -->
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#et-bg)"/>
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="14.25" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1.5"/>
+
+  <!-- Graduation Cap (Mortarboard) -->
+  <polygon points="32,14 54,24 32,34 10,24" fill="#FFFFFF"/>
+  <!-- Cap Base -->
+  <path d="M19,30.5 V40.5 C19,44.5 25,47.5 32,47.5 C39,47.5 45,44.5 45,40.5 V30.5 L32,36.5 Z" fill="rgba(255,255,255,0.92)"/>
+  <!-- Tassel -->
+  <path d="M51,25.5 V38" stroke="#FDE047" stroke-width="2.6" stroke-linecap="round"/>
+  <circle cx="51" cy="39.5" r="2.6" fill="url(#et-spark)"/>
+
+  <!-- AI 4-point Sparkle (top-right) -->
+  <path d="M50,10 L51.6,13.6 L55.2,15.2 L51.6,16.8 L50,20.4 L48.4,16.8 L44.8,15.2 L48.4,13.6 Z" fill="url(#et-spark)"/>
+
+  <!-- Crisp Checkmark inside Cap Base -->
+  <path d="M26.5,40.2 L30.3,43.8 L38.2,36.2" fill="none" stroke="#1D4ED8" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

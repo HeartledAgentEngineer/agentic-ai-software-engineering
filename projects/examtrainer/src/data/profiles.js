@@ -11,24 +11,23 @@ export const PROFILES = Object.freeze({
     title: "Designing and Implementing a Microsoft Azure AI Solution",
     subtitle: "Microsoft Certified: Azure AI Engineer Associate (AI-103)",
     status: "Startprofil mit KI-erstellten Übungsfragen",
-    defaultExamMinutes: 100,
-    defaultExamQuestions: 20,
+    defaultExamMinutes: 100, // reine Prüfungszeit laut Microsoft Learn
+    examQuestionRange: [40, 60], // je Simulation zufällig, wenn keine Zahl eingetragen ist
     passScoreApprox: 700,
     readinessTargetScore: 850,
     readinessConsecutiveRuns: 2,
-    readinessMinNewShare: 0.6,
     studyGuideUrl: "https://learn.microsoft.com/en-us/credentials/certifications/resources/study-guides/ai-103",
     domains: [
       {
         id: "plan-manage",
         name: "Plan and manage an Azure AI solution",
-        gewicht: "15–20 %",
+        gewicht: "25–30 %",
         kurz: "Planen & Verwalten"
       },
       {
         id: "genai-agents",
         name: "Implement generative AI and agentic solutions",
-        gewicht: "25–30 %",
+        gewicht: "30–35 %",
         kurz: "GenAI & Foundry Agents"
       },
       {
@@ -40,13 +39,13 @@ export const PROFILES = Object.freeze({
       {
         id: "text-analysis",
         name: "Implement text analysis solutions",
-        gewicht: "15–20 %",
+        gewicht: "10–15 %",
         kurz: "Language & Speech"
       },
       {
         id: "info-extraction",
         name: "Implement information extraction solutions",
-        gewicht: "15–20 %",
+        gewicht: "10–15 %",
         kurz: "Informationsextraktion"
       }
     ]
@@ -58,11 +57,10 @@ export const PROFILES = Object.freeze({
     subtitle: "Erweiterungsprofil — bereit für validierte JSON-Fragenpakete",
     status: "Leeres Profil (noch kein Fragenpaket importiert)",
     defaultExamMinutes: 100,
-    defaultExamQuestions: 20,
+    examQuestionRange: [40, 60],
     passScoreApprox: 700,
     readinessTargetScore: 850,
     readinessConsecutiveRuns: 2,
-    readinessMinNewShare: 0.6,
     studyGuideUrl: "https://learn.microsoft.com/en-us/credentials/certifications/",
     domains: []
   },
@@ -73,11 +71,10 @@ export const PROFILES = Object.freeze({
     subtitle: "Erweiterungsprofil — bereit für validierte JSON-Fragenpakete",
     status: "Leeres Profil (noch kein Fragenpaket importiert)",
     defaultExamMinutes: 100,
-    defaultExamQuestions: 20,
+    examQuestionRange: [40, 60],
     passScoreApprox: 700,
     readinessTargetScore: 850,
     readinessConsecutiveRuns: 2,
-    readinessMinNewShare: 0.6,
     studyGuideUrl: "https://learn.microsoft.com/en-us/credentials/certifications/",
     domains: []
   }

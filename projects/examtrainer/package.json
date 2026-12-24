@@ -1,6 +1,6 @@
 {
   "name": "examtrainer",
-  "version": "1.0.0",
+  "version": "1.8.2",
   "private": true,
   "type": "module",
   "description": "Eigenständiger, lokaler, responsiver Prüfungstrainer für AI-103 (erweiterbar auf AI-200 und AI-300) mit Lernmodus, zeitgesteuerter Prüfungssimulation, Schwächen-Training, Trainer-Stufe und validiertem JSON-Fragenpaket-Import.",

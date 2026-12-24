@@ -62,6 +62,18 @@ export class BewertungsStore {
   }
 
   /** Trägt eine Bewertung ein. Liefert { ok, code, error?, eintrag? }. */
+  fortschritt(auftrag, phase) {
+    const list = this.list();
+    const item = list.find(e => e.auftrag === auftrag);
+    if (!item) return 404;
+    if (item.status !== "offen") return 409;
+    if (phase === "abgeholt" && item.phase) return 200;
+    item.phase = phase;
+    item.signalAm = new Date().toISOString();
+    this.#save(list);
+    return 200;
+  }
+
   bewerten(body) {
     const fehler = pruefeBewertung(body);
     if (fehler) return { ok: false, code: 400, error: fehler };
@@ -69,6 +81,8 @@ export class BewertungsStore {
     const eintrag = list.find((e) => e.auftrag === body.auftrag);
     if (!eintrag) return { ok: false, code: 404, error: "Unbekannter Auftrag." };
     eintrag.status = "bewertet";
+    delete eintrag.phase;
+    delete eintrag.signalAm;
     eintrag.bewertung = {
       urteil: body.urteil,
       tiefe: body.tiefe,

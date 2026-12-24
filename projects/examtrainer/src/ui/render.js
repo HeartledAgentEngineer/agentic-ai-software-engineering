@@ -1,4 +1,6 @@
-import { erkennungsHinweis } from "../domain/antwort-erkennung.js";
+import { ALLGEMEIN, ordneFallstudie, zaehleSignalstellen, zeilenSchluessel } from "../domain/fallstudien-farben.js";
+import { progressText } from "./progress.js";
+import { erkennungsHinweis, hatAntwort } from "../domain/antwort-erkennung.js";
 import { summarizeBewertungen, tiefeLabel } from "../domain/erklaerbilanz.js";
 import {
   PROFILES,
@@ -16,6 +18,8 @@ import {
   usesSectionLocks,
   isQuestionAnswered
 } from "../domain/session.js";
+import { getSerienInfo } from "../domain/pruefungsbloecke.js";
+import { zaehltFuerReife } from "../domain/scoring.js";
 import {
   computeDomainMastery,
   getDomainsForProfile
@@ -81,7 +85,12 @@ function highlightSignalWords(rawText, words = []) {
   return out;
 }
 
-function renderFormattedStem(rawText, signalWords = []) {
+// zeilenKlasse färbt nach dem Auflösen die Zeilen einer Fallstudie (#362); ohne sie bleibt alles wie gehabt.
+function renderFormattedStem(rawText, signalWords = [], zeilenKlasse = null) {
+  const klasse = (zeile) => {
+    const name = zeilenKlasse ? zeilenKlasse(zeile) : "";
+    return name ? ` class="${name}"` : "";
+  };
   const source = String(rawText ?? "").replace(/\r\n/g, "\n");
   const lines = source.split("\n");
   const blocks = [];
@@ -118,7 +127,7 @@ function renderFormattedStem(rawText, signalWords = []) {
     const headingMatch = /^(#{1,3})\s+(.+)$/.exec(trimmed);
     if (headingMatch) {
       const level = headingMatch[1].length;
-      blocks.push(`<h${level}>${fmtInline(headingMatch[2])}</h${level}>`);
+      blocks.push(`<h${level}${klasse(headingMatch[2])}>${fmtInline(headingMatch[2])}</h${level}>`);
       i += 1;
       continue;
     }
@@ -155,7 +164,7 @@ function renderFormattedStem(rawText, signalWords = []) {
         items.push(lines[i].trim().replace(/^[-*•]\s+/, ""));
         i += 1;
       }
-      blocks.push(`<ul class="stem-list">${items.map((it) => `<li>${fmtInline(it)}</li>`).join("")}</ul>`);
+      blocks.push(`<ul class="stem-list">${items.map((it) => `<li${klasse(it)}>${fmtInline(it)}</li>`).join("")}</ul>`);
       continue;
     }
 
@@ -166,7 +175,7 @@ function renderFormattedStem(rawText, signalWords = []) {
         items.push(lines[i].trim().replace(/^\d+[.)]\s+/, ""));
         i += 1;
       }
-      blocks.push(`<ol class="stem-list">${items.map((it) => `<li>${fmtInline(it)}</li>`).join("")}</ol>`);
+      blocks.push(`<ol class="stem-list">${items.map((it) => `<li${klasse(it)}>${fmtInline(it)}</li>`).join("")}</ol>`);
       continue;
     }
 
@@ -184,7 +193,9 @@ function renderFormattedStem(rawText, signalWords = []) {
       paraLines.push(lines[i].trim());
       i += 1;
     }
-    blocks.push(`<p class="stem-p">${paraLines.map((pl) => fmtInline(pl)).join("<br>")}</p>`);
+    blocks.push(`<p class="stem-p">${paraLines
+      .map((pl) => (zeilenKlasse ? `<span${klasse(pl)}>${fmtInline(pl)}</span>` : fmtInline(pl)))
+      .join("<br>")}</p>`);
   }
 
   return blocks.join("");
@@ -296,7 +307,7 @@ function computeReadinessSummary(profileState) {
   const sims = profileState?.simulationRuns || [];
   let streak = 0;
   for (let i = sims.length - 1; i >= 0; i -= 1) {
-    if (sims[i].qualifiziertFuerReife) streak += 1;
+    if (zaehltFuerReife(sims[i])) streak += 1;
     else break;
   }
   return {
@@ -339,7 +350,6 @@ export function renderApp(rawCtx) {
     session,
     allQuestions,
     activeQuestions,
-    weakQuestions,
     caseStudiesMap,
     lastSummary,
     ui
@@ -369,7 +379,7 @@ export function renderApp(rawCtx) {
     <header class="topbar">
       <div class="topbar-inner">
         <button id="btn-brand-home" class="brand-btn" data-action="nav" data-view="home" type="button">
-          <span class="brand-mark" aria-hidden="true">ET</span>
+          <img class="brand-mark" src="./assets/icon.svg" alt="" width="30" height="30" aria-hidden="true" style="padding:0;background:transparent;">
           <span>ExamTrainer</span>
         </button>
 
@@ -395,7 +405,7 @@ export function renderApp(rawCtx) {
     </header>
 
     <main id="main-content" class="main-content">
-      ${ui.flash ? renderFlash(ui.flash) : ""}
+      ${ui.flash && !ui.flash.ort ? renderFlash(ui.flash) : ""}
       ${mainHtml}
     </main>
 
@@ -416,19 +426,35 @@ function renderFlash(flash) {
         ? "callout-success"
         : "callout-primary";
   return `
-    <div id="flash-banner" class="callout ${cls}" role="status" style="margin-top:0;margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;gap:12px;">
+    <div id="flash-banner" class="callout ${cls}" ${flash.ort ? `data-meldung="${escapeHtml(flash.ort)}"` : ""} role="${flash.type === "error" ? "alert" : "status"}" style="${flash.ort ? "margin:10px 0 0" : "margin-top:0;margin-bottom:16px"};display:flex;justify-content:space-between;align-items:center;gap:12px;">
       <div>${escapeHtml(flash.message)}</div>
       <button class="btn btn-sm" data-action="dismiss-flash" type="button">Schließen</button>
     </div>
   `;
 }
 
+function renderAnChatStatus(status) {
+  const cls = status.ok ? "callout-success" : ["nicht_bestaetigt", "gesperrt"].includes(status.status) ? "callout-warning" : "callout-danger";
+  return `
+          <div id="an-chat-status" class="callout ${cls}" ${status.ort ? `data-meldung="${escapeHtml(status.ort)}"` : ""} role="${status.ok ? "status" : "alert"}" style="${status.ort ? "margin:10px 0 0" : "margin-top:0;margin-bottom:12px"};display:flex;justify-content:space-between;align-items:center;gap:12px;">
+            <div><strong>Frage an KI (${escapeHtml(status.status || "Status")}):</strong> ${escapeHtml(status.text || "")}</div>
+            <button class="btn btn-sm" data-action="dismiss-an-chat-status" type="button">Schließen</button>
+          </div>
+        `;
+}
+
+/** Meldung direkt bei dem Knopf, der sie ausgelöst hat (#328). ort: "eingabe" | "aktionen" */
+function renderMeldung(ui, ort, questionId) {
+  const passt = (m) => m?.ort === ort && m.questionId === questionId;
+  return (passt(ui.flash) ? renderFlash(ui.flash) : "") + (passt(ui.anChatStatus) ? renderAnChatStatus(ui.anChatStatus) : "");
+}
+
 function renderHomeView(ctx) {
-  const { state, allQuestions, activeQuestions, weakQuestions, ui } = ctx;
+  const { state, allQuestions, activeQuestions, wrongQuestions = [], ui } = ctx;
   const examCode = state.activeExam;
   const profileDef = PROFILES[examCode] || PROFILES[VALID_EXAMS[0]];
   const profileState = state.profiles[examCode];
-  const mastery = computeDomainMastery(state, examCode, allQuestions);
+  const mastery = computeDomainMastery(state, examCode, ctx.reviewQuestions ?? allQuestions);
   const readiness = computeReadinessSummary(profileState);
   const errorPatterns = aggregateErrorPatterns(profileState);
   const domains = getDomainsForProfile(state, examCode);
@@ -436,11 +462,23 @@ function renderHomeView(ctx) {
   const historyValues = Object.values(profileState.questionHistory || {});
   const seenCount = historyValues.filter((h) => (h.versuche || 0) > 0).length;
   const lockedCount = historyValues.filter((h) => h.gemeldetGesperrt).length;
-  const trainerCount = Object.keys(profileState.trainerNotes || {}).length;
+  const trainerQuestionIds = new Set(Object.keys(profileState.trainerNotes || {}));
+  for (const b of ui.bewertungen || []) {
+    if (b && b.questionId && (!b.exam || b.exam === examCode)) {
+      trainerQuestionIds.add(b.questionId);
+    }
+  }
+  const trainerCount = trainerQuestionIds.size;
+  const trainerBilanz = summarizeBewertungen(ui.bewertungen || [], examCode);
+  const trainerAvgTiefe =
+    trainerBilanz.anzahl > 0
+      ? trainerBilanz.themen.reduce((sum, item) => sum + item.tiefeSchnitt * item.anzahl, 0) / trainerBilanz.anzahl
+      : 0;
   const isEmptyPool = activeQuestions.length === 0;
 
-  const simDefaultQuestions = Math.min(Math.max(1, ui.simCount || profileDef.defaultExamQuestions), Math.max(1, activeQuestions.length));
-  const simDefaultMinutes = ui.simMinutes || 35;
+  const simDefaultQuestions = ui.simCount ? Math.min(Math.max(1, ui.simCount), Math.max(1, activeQuestions.length)) : null;
+  const [fragenMin, fragenMax] = profileDef.examQuestionRange;
+  const simDefaultMinutes = ui.simMinutes || profileDef.defaultExamMinutes;
 
   return `
     <section class="hero-card" aria-label="Zertifizierungsübersicht">
@@ -468,8 +506,8 @@ function renderHomeView(ctx) {
         <div class="goal-kicker">Ziel für den Prüfungstag</div>
         <div class="goal-big">2 × hintereinander ≥ 850</div>
         <div class="goal-meta">
-          Aktuelle Serie: <strong>${readiness.streak} von 2</strong> qualifizierten Simulationen
-          (interne Näherung, nicht offizielle Microsoft-Skala; ≥ 60 % neue Fragen erforderlich).
+          Aktuelle Serie: <strong>${readiness.streak} von 2</strong> Simulationen
+          (interne Näherung, nicht offizielle Microsoft-Skala; geübte Fragen zählen mit).
         </div>
         <div class="inline-controls" style="margin-top:10px;">
           <span class="badge badge-primary">Simulationen: ${readiness.simCount}</span>
@@ -525,7 +563,7 @@ function renderHomeView(ctx) {
               </label>
               <label class="field-label" style="flex:1 1 80px;">
                 <span>Fragen</span>
-                <input id="input-sim-count" class="input" type="number" min="1" max="${Math.max(1, activeQuestions.length)}" value="${n(simDefaultQuestions)}">
+                <input id="input-sim-count" class="input" type="number" min="1" max="${Math.max(1, activeQuestions.length)}" value="${simDefaultQuestions === null ? "" : n(simDefaultQuestions)}" placeholder="${fragenMin}–${fragenMax}" title="Leer lassen: je Prüfung zufällig ${fragenMin} bis ${fragenMax} Fragen">
               </label>
             </div>
             <label class="field-label" style="margin-top:8px;">
@@ -590,17 +628,17 @@ function renderHomeView(ctx) {
             <div class="mode-icon" aria-hidden="true">↺</div>
             <h3>Schwächen-Training</h3>
             <p class="mode-desc">
-              Gezielte Wiederholung falscher und teilgelöster Lernziele. Bevorzugt neue Varianten
-              derselben Kompetenz statt bloßem Wiedererkennen.
+              Wiederholt alle Fragen, die in den letzten drei Durchläufen (Simulation und Lernläufe) falsch
+              oder nur teilweise richtig waren. Richtig Beantwortetes fällt aus der Liste.
             </p>
             <div style="margin-top:12px;">
-              <span class="badge ${weakQuestions.length > 0 ? "badge-warning" : ""}">
-                ${weakQuestions.length > 0 ? `${weakQuestions.length} fällige Aufgaben / Varianten` : "Noch keine offenen Schwächen"}
+              <span class="badge ${wrongQuestions.length > 0 ? "badge-warning" : ""}">
+                ${wrongQuestions.length === 0 ? "Keine offenen Fehler" : wrongQuestions.length === 1 ? "1 offene Frage" : `${wrongQuestions.length} offene Fragen`}
               </span>
             </div>
           </div>
-          <button id="btn-start-weakness" class="btn" data-action="start-weakness" type="button" ${weakQuestions.length === 0 ? "disabled" : ""}>
-            Schwächen trainieren
+          <button id="btn-start-weakness" class="btn btn-primary" data-action="start-wrong" type="button" ${wrongQuestions.length === 0 ? "disabled" : ""}>
+            Falsche Fragen trainieren
           </button>
         </article>
 
@@ -612,8 +650,13 @@ function renderHomeView(ctx) {
               Erkläre ein Teilziel in eigenen Worten und prüfe deine Erklärung gegen Kernpunkte.
               Gespeicherte Erklärungen bleiben lokal.
             </p>
-            <div style="margin-top:12px;">
+            <div style="margin-top:12px;display:flex;flex-wrap:wrap;gap:6px;">
               <span class="badge badge-success">${trainerCount} eigene Erklärungen gespeichert</span>
+              ${
+                trainerBilanz.anzahl > 0
+                  ? `<span class="badge badge-primary">${trainerBilanz.anzahl} KI-bewertet · Ø Tiefe ${escapeHtml(trainerAvgTiefe.toFixed(1).replace(".", ","))}/4</span>`
+                  : ""
+              }
             </div>
           </div>
           <button id="btn-open-trainer" class="btn" data-action="nav" data-view="trainer" type="button" ${isEmptyPool ? "disabled" : ""}>
@@ -628,9 +671,15 @@ function renderHomeView(ctx) {
         <div class="card-header">
           <div>
             <h2 class="card-title">Prüfungsbereiche und Beherrschung</h2>
-            <p class="card-sub">Gewichte aus dem offiziellen Study Guide · Fortschritt ausschließlich aus deinen echten Läufen.</p>
+            <p class="card-sub">Gesamter Verlauf inklusive deaktivierter Pakete · Fehlende Bereiche sind nach Thema geschätzt. Die Balken zählen vollständig richtige Versuche.</p>
+            <p class="small">Prüfungssimulationen: ${(profileState.simulationRuns || []).length} · Lernläufe: ${(profileState.learningRuns || []).length}</p>
           </div>
         </div>
+        ${
+          [...(profileState.simulationRuns || []), ...(profileState.learningRuns || [])]
+            .sort((a,b) => String(b.abgeschlossenAm).localeCompare(String(a.abgeschlossenAm)))
+            .slice(0, 4).map(r => `<p class="small">${r.modus === "simulation" ? "Simulation" : "Lernlauf"} · ${Number(r.anzahlFragen)} Fragen · ${Number(r.rohpunkte)}/${Number(r.maxPunkte)} Punkte (${Number(r.prozent)} %)${r.versuchsdaten ? "" : " · nur Gesamtergebnis gespeichert"}</p>`).join("")
+        }
         ${
           mastery.length === 0
             ? `<p class="muted small">Noch keine Bereiche hinterlegt. Importiere ein Fragenpaket für ${escapeHtml(examCode)}.</p>`
@@ -640,13 +689,13 @@ function renderHomeView(ctx) {
               <div class="domain-row">
                 <div class="domain-head">
                   <span class="domain-name">${escapeHtml(d.name)}</span>
-                  <span class="domain-meta">${escapeHtml(d.gewicht)} · Stufe ${d.level}/4 (${d.versuche > 0 ? `${d.quote} %` : "0 Versuche"})</span>
+                  <span class="domain-meta">${d.gewicht ? `${escapeHtml(d.gewicht)} · ` : ""}Stufe ${d.level}/4 (${d.versuche > 0 ? `${d.quote} %` : "0 Versuche"})</span>
                 </div>
                 <div class="bar-track" aria-label="${escapeHtml(d.name)} ${d.quote} Prozent">
                   <div class="bar-fill ${d.quote >= 80 ? "success" : d.quote >= 55 ? "warning" : ""}" style="width:${d.versuche > 0 ? Math.max(4, d.quote) : 0}%"></div>
                 </div>
                 <div class="domain-meta" style="margin-top:4px;">
-                  Pool: ${d.fragenImPool} Fragen · Geübt: ${d.geuebteFragen} · ${escapeHtml(MASTERY_LEVELS[d.level].label)}
+                  Pool: ${d.fragenImPool} Fragen · Geübt: ${d.geuebteFragen} · ${d.richtig}/${d.versuche} richtig · ${escapeHtml(MASTERY_LEVELS[d.level].label)}
                 </div>
               </div>
             `
@@ -720,6 +769,7 @@ function renderHomeView(ctx) {
 }
 
 function sectionTitle(section, caseStudiesMap, lang) {
+  if (section.typ === "serie") return "Ja/Nein-Fälle";
   if (section.typ !== "fallstudie") return "Eigenständige Fragen";
   const cs = caseStudiesMap?.get?.(section.fallstudieId);
   return cs ? t(cs.titel, lang) || "Fallstudie" : "Fallstudie";
@@ -727,11 +777,11 @@ function sectionTitle(section, caseStudiesMap, lang) {
 
 /**
  * Abschnittsleiste wie im Testcenter (#403): Eigenständige Fragen | Fallstudie … | Überprüfen.
- * Erscheint nur, wenn die Sitzung eine Fallstudie enthält.
+ * Erscheint nur, wenn die Sitzung eine Fallstudie oder Ja/Nein-Fälle enthält.
  */
 function renderSectionBar(session, caseStudiesMap, lang) {
   const sections = getSections(session);
-  if (!sections.some((s) => s.typ === "fallstudie")) return "";
+  if (!sections.some((s) => s.typ !== "einzel")) return "";
   const locks = usesSectionLocks(session);
   const info = getSectionInfo(session);
   const items = sections.map((sec, i) => {
@@ -783,6 +833,8 @@ function renderSessionView(ctx) {
         ? "Schwächen-Training"
         : "Lernmodus";
 
+  if (session.postExamReview) return renderRunQuestion(ctx, q, evalResult);
+
   if (session.reviewMode) {
     return renderReviewScreen(ctx, timerClass);
   }
@@ -798,6 +850,10 @@ function renderSessionView(ctx) {
     sectionInfo && sectionInfo.section.typ === "fallstudie"
       ? `<span id="case-progress" class="badge badge-case">${escapeHtml(sectionTitle(sectionInfo.section, caseStudiesMap, lang))} · Frage ${sectionInfo.position} von ${sectionInfo.anzahl}</span>`
       : "";
+  const serienInfo = getSerienInfo(session);
+  const serienText = serienInfo
+    ? `Fall ${serienInfo.fall} von ${serienInfo.faelle} · Lösung ${serienInfo.position} von ${serienInfo.anzahl}`
+    : "";
   const isSeriesSim = isSim && q.form === "serie";
   const seriesAnswered = isSeriesSim && Boolean(session.answers[q.id]);
   const nextLabel = !isSim && ui.autoRevealOnNext && !isRevealed ? "Auflösen →" : "Weiter →";
@@ -809,16 +865,17 @@ function renderSessionView(ctx) {
           <span class="badge badge-primary">${escapeHtml(session.pruefung)} · ${modeTitle}</span>
           <strong id="session-progress">Frage ${session.currentIndex + 1} von ${session.questions.length}</strong>
           ${caseProgress}
+          ${serienText ? `<span id="series-progress" class="badge badge-case">${serienText}</span>` : ""}
+          ${isSim ? "" : (ui.bewertungen || []).filter(e => e.status === "offen" && e.questionId === q.id).map(jobBadge).join("")}
           <span class="badge">${escapeHtml(FORM_META[q.form]?.label || q.form)}</span>
         </div>
 
         <div class="inline-controls">
+          ${renderLearnButton(session)}
           ${
             isSim
               ? `
-                <button id="btn-toggle-learn" class="btn btn-sm ${session.learnOpen ? "btn-primary" : ""}" data-action="toggle-learn" type="button">
-                  Microsoft Learn (${formatDuration(session.learnDurationSec)})
-                </button>
+                ${isSeriesSim ? "" : `<button id="btn-open-review-top" class="btn btn-sm" data-action="open-review" type="button">Überprüfen</button>`}
                 <span id="exam-timer" class="timer-pill ${timerClass}" aria-live="polite">
                   ⏱ ${formatDuration(session.remainingSec)}
                 </span>
@@ -830,9 +887,9 @@ function renderSessionView(ctx) {
                 </label>
               `
           }
-          <button id="btn-flag-question" class="btn btn-sm ${isFlagged ? "btn-warning" : ""}" data-action="toggle-flag" type="button">
+          ${isSeriesSim ? "" : `<button id="btn-flag-question" class="btn btn-sm ${isFlagged ? "btn-warning" : ""}" data-action="toggle-flag" type="button">
             ${isFlagged ? "⚑ Markiert" : "⚐ Markieren"}
-          </button>
+          </button>`}
           <button id="btn-pause-session" class="btn btn-sm" data-action="pause-session" type="button" title="Fortschritt speichern, Timer pausieren und zur Startseite zurückkehren">
             ⏸ Pausieren
           </button>
@@ -882,13 +939,8 @@ function renderSessionView(ctx) {
     ${renderSectionBar(session, caseStudiesMap, lang)}
 
     ${
-      ui.anChatStatus && (!ui.anChatStatus.questionId || ui.anChatStatus.questionId === q.id)
-        ? `
-          <div id="an-chat-status" class="callout ${ui.anChatStatus.ok ? "callout-success" : ui.anChatStatus.status === "nicht_bestaetigt" || ui.anChatStatus.status === "gesperrt" ? "callout-warning" : "callout-danger"}" role="status" style="margin-top:0;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:12px;">
-            <div><strong>Frage an KI (${escapeHtml(ui.anChatStatus.status || "Status")}):</strong> ${escapeHtml(ui.anChatStatus.text || "")}</div>
-            <button class="btn btn-sm" data-action="dismiss-an-chat-status" type="button">Schließen</button>
-          </div>
-        `
+      ui.anChatStatus && !ui.anChatStatus.ort && (!ui.anChatStatus.questionId || ui.anChatStatus.questionId === q.id)
+        ? renderAnChatStatus(ui.anChatStatus)
         : ""
     }
 
@@ -902,8 +954,8 @@ function renderSessionView(ctx) {
       isSeriesSim
         ? `
           <div class="callout callout-warning" style="margin-top:0;margin-bottom:14px;">
-            <strong>Ja/Nein-Serie (${escapeHtml(q.seriePosition || 1)} von ${escapeHtml(q.serieGesamt || "?")}):</strong>
-            Nach „Bestätigen &amp; Weiter“ können Sie im Prüfungsmodus nicht mehr zu dieser Frage zurückkehren.
+            <strong>Ja/Nein-Fall${serienText ? ` (${serienText})` : ""}:</strong>
+            Gleicher Fall, jedes Mal eine andere Lösung. Nach dem Bestätigen gibt es kein Zurück, und die Frage erscheint nicht auf der Überprüfungsseite.
           </div>
         `
         : ""
@@ -911,8 +963,9 @@ function renderSessionView(ctx) {
 
     <div class="session-layout ${session.learnOpen ? "with-learn" : ""}">
       <article class="card">
-        ${cs ? renderCaseStudyPanel(cs, session, lang) : ""}
+        ${cs ? renderCaseStudyPanel(cs, session, lang, isRevealed ? q.signalwoerter?.[lang] || q.signalwoerter?.de || [] : null) : ""}
 
+        ${isSim ? "" : readerBar(q, lang)}
         <div class="question-stem">${renderFormattedStem(
           t(q.text, lang),
           isRevealed ? q.signalwoerter?.[lang] || q.signalwoerter?.de || [] : []
@@ -920,15 +973,17 @@ function renderSessionView(ctx) {
 
         ${renderQuestionImages(q.bilder)}
 
-        <div class="question-ask">${escapeHtml(t(q.frage, lang))}</div>
+        <div class="question-ask">${highlightSignalWords(t(q.frage, lang), isRevealed ? q.signalwoerter?.[lang] : [])}</div>
         ${q.hinweis ? `<div class="small muted">${escapeHtml(t(q.hinweis, lang))}</div>` : ""}
 
         ${renderQuestionInput(q, session, lang, isRevealed, evalResult, ui)}
 
-        ${isSim ? "" : renderLoesungswegPanel(q, ui, isRevealed)}
+        ${isSim ? "" : renderLoesungswegPanel(q, ui, isRevealed, hatAntwort(q, session.answers?.[q.id]))}
 
+        ${isRevealed && !isSim ? readButton("solution", "Lösung") : ""}
         ${isRevealed ? renderResolutionPanel(q, evalResult, lang, ui) : ""}
 
+        ${renderMeldung(ui, "aktionen", q.id)}
         <div class="session-actions">
           <div class="inline-controls">
             ${
@@ -941,7 +996,7 @@ function renderSessionView(ctx) {
                     Neu versuchen
                   </button>
                 `
-                : `
+                : isSeriesSim ? "" : `
                   <button id="btn-open-review" class="btn" data-action="open-review" type="button">
                     Überprüfen (${usesSectionLocks(session) && sectionInfo ? sectionInfo.anzahl : session.questions.length})
                   </button>
@@ -957,7 +1012,7 @@ function renderSessionView(ctx) {
               isSeriesSim
                 ? `
                   <button id="btn-series-confirm" class="btn btn-primary" data-action="series-confirm" type="button" ${!seriesAnswered ? "disabled" : ""}>
-                    ${isLast ? "Bestätigen & Zur Übersicht" : "Bestätigen & Weiter (kein Zurück)"}
+                    ${isLast && (sectionInfo?.istLetzterAbschnitt ?? true) ? "Bestätigen & Zur Übersicht" : "Bestätigen & Weiter (kein Zurück)"}
                   </button>
                 `
                 : isLast
@@ -976,12 +1031,68 @@ function renderSessionView(ctx) {
         </div>
       </article>
 
-      ${session.learnOpen ? renderLearnDrawer(q, session) : ""}
+      ${session.learnOpen ? renderLearnDrawer(session, ui) : ""}
     </div>
   `;
 }
 
-function renderCaseStudyPanel(cs, session, lang) {
+function renderRunQuestion({ state, session, caseStudiesMap, ui }, q, evaluation) {
+  const lang = state.language;
+  const cs = caseStudiesMap?.get(q.fallstudieId);
+  return `
+    <div class="session-layout ${session.learnOpen ? "with-learn" : ""}">
+      <section class="card">
+        <div class="card-header">
+          <h1 class="card-title">Nachbesprechung</h1>
+          <div class="inline-controls">
+            ${renderLearnButton(session)}
+            <button class="btn" type="button" data-action="nav" data-view="auswertung">← Zum Versuch</button>
+          </div>
+        </div>
+        ${cs ? renderCaseStudyPanel(cs, session, lang, q.signalwoerter?.[lang] || q.signalwoerter?.de || []) : ""}
+        <div class="question-stem">${renderFormattedStem(t(q.text, lang), q.signalwoerter?.[lang] || [])}</div>
+        ${renderQuestionImages(q.bilder)}
+        <div class="question-ask">${highlightSignalWords(t(q.frage, lang), q.signalwoerter?.[lang])}</div>
+        <p class="muted small">Deine damalige Auswahl und die Lösung aus dem aktuellen Fragenpaket.</p>
+        ${renderQuestionInput(q, session, lang, true, evaluation, ui)}
+        <label for="select-an-chat-target">Tutor</label>
+        <select id="select-an-chat-target" class="pill-select">
+          ${["agy", "claude", "codex", "hermes"].map((target) =>
+            `<option value="${target}" ${target === ui.anChatTarget ? "selected" : ""}>${target}</option>`).join("")}
+        </select>
+        ${ui.anChatStatus && !ui.anChatStatus.ort ? `<p role="status">${escapeHtml(ui.anChatStatus.text)}</p>` : ""}
+        ${renderLoesungswegPanel(q, ui, true)}
+        ${renderResolutionPanel(q, evaluation, lang, ui)}
+      </section>
+      ${session.learnOpen ? renderLearnDrawer(session, ui) : ""}
+    </div>
+  `;
+}
+
+const CASE_FARBEN = ["🔵", "🟠", "🟣", "🟢"];
+
+function renderCaseStudyPanel(cs, session, lang, signalWords = null) {
+  // signalWords ist nur nach dem Auflösen gesetzt: vorher darf nichts verraten werden.
+  const aufgeloest = Array.isArray(signalWords);
+  const { projekte, gruppen } = aufgeloest ? ordneFallstudie(cs, lang) : { projekte: [], gruppen: new Map() };
+  const stellen = aufgeloest ? zaehleSignalstellen(cs, lang, signalWords) : {};
+  const woerter = (signalWords || []).filter((w) => typeof w === "string" && w.trim()).map((w) => w.toLowerCase());
+  const zeilenKlasse = aufgeloest
+    ? (zeile) => {
+        const gruppe = gruppen.get(zeilenSchluessel(zeile));
+        const namen = [];
+        if (gruppe === ALLGEMEIN) namen.push("case-g", "case-allgemein");
+        else if (gruppe !== undefined) namen.push("case-g", `case-g${gruppe % CASE_FARBEN.length}`);
+        if (woerter.some((w) => String(zeile).toLowerCase().includes(w))) namen.push("case-stern");
+        return namen.join(" ");
+      }
+    : null;
+  const stern = (name) => (stellen[name] ? ` ⭐${stellen[name]}` : "");
+  const legende = [
+    ...projekte.map((name, i) => `${CASE_FARBEN[i % CASE_FARBEN.length]} ${escapeHtml(name)}`),
+    ...(projekte.length ? ["⚪ kein Projekt genannt, gilt meist allgemein"] : []),
+    ...(Object.values(stellen).some(Boolean) ? ["⭐ wichtig für diese Frage"] : [])
+  ];
   const tab = session.activeCaseTab || "uebersicht";
   const body =
     tab === "umgebung"
@@ -997,42 +1108,44 @@ function renderCaseStudyPanel(cs, session, lang) {
         <span class="badge">Fallstudien-Zeit: ${formatDuration(session.caseStudyDurationSec)}</span>
       </div>
       <div class="case-tabs" role="tablist">
-        <button class="case-tab ${tab === "uebersicht" ? "active" : ""}" data-action="case-tab" data-tab="uebersicht" type="button">Übersicht</button>
-        <button class="case-tab ${tab === "umgebung" ? "active" : ""}" data-action="case-tab" data-tab="umgebung" type="button">Bestehende Umgebung</button>
-        <button class="case-tab ${tab === "anforderungen" ? "active" : ""}" data-action="case-tab" data-tab="anforderungen" type="button">Anforderungen</button>
+        <button class="case-tab ${tab === "uebersicht" ? "active" : ""}" data-action="case-tab" data-tab="uebersicht" type="button">Übersicht${stern("uebersicht")}</button>
+        <button class="case-tab ${tab === "umgebung" ? "active" : ""}" data-action="case-tab" data-tab="umgebung" type="button">Bestehende Umgebung${stern("umgebung")}</button>
+        <button class="case-tab ${tab === "anforderungen" ? "active" : ""}" data-action="case-tab" data-tab="anforderungen" type="button">Anforderungen${stern("anforderungen")}</button>
       </div>
-      <div class="case-body">${renderFormattedStem(body, [], false)}</div>
+      ${legende.length ? `<div class="case-legende small">${legende.map((l) => `<span>${l}</span>`).join("")}<span class="muted">Automatisch zugeordnet</span></div>` : ""}
+      <div class="case-body">${renderFormattedStem(body, signalWords || [], zeilenKlasse)}</div>
     </section>
   `;
 }
 
-function renderLearnDrawer(q, session) {
-  const searchQuery = encodeURIComponent(`Azure AI ${q.teilziel}`);
-  const learnSearchUrl = `https://learn.microsoft.com/en-us/search/?terms=${searchQuery}`;
+function renderLearnButton(session) {
+  return `<button id="btn-toggle-learn" class="btn btn-sm ${session.learnOpen ? "btn-primary" : ""}"
+    data-action="toggle-learn" type="button" aria-expanded="${Boolean(session.learnOpen)}" aria-controls="learn-panel">
+    Microsoft Learn
+  </button>`;
+}
+
+function renderLearnDrawer(session, ui) {
+  const isSimulation = session.modus === "simulation";
   return `
-    <aside class="learn-panel" aria-label="Microsoft Learn Nachschlage-Panel">
-      <div class="card-header" style="margin-bottom:8px;">
-        <div>
-          <h3 style="font-size:16px;">Microsoft Learn (Prüfungszugang)</h3>
-          <p class="small muted">Zeit in Learn wird gemessen: <strong>${formatDuration(session.learnDurationSec)}</strong></p>
+    <aside id="learn-panel" class="learn-panel stack-sm" aria-labelledby="learn-title">
+      <div class="card-header">
+        <h3 id="learn-title" class="card-title">Microsoft Learn</h3>
+        <button id="btn-close-learn" class="btn btn-sm" data-action="toggle-learn" type="button">Schließen</button>
+      </div>
+      <form id="learn-search-form" class="stack-sm" role="search" method="get"
+        action="https://learn.microsoft.com/en-us/search/" target="_blank" rel="noopener noreferrer">
+        <label for="input-learn-search">Suchbegriffe</label>
+        <input id="input-learn-search" class="input" type="search" name="terms" maxlength="160" required
+          placeholder="Dienst und Stichwort" value="${escapeHtml(ui.learnSearch || "")}">
+        <div class="inline-controls">
+          <button id="btn-learn-search-window" class="btn btn-primary btn-sm" type="submit">Im Fenster suchen ↗</button>
+          <button id="btn-learn-search-tab" class="btn btn-sm" type="submit">Im Tab suchen ↗</button>
         </div>
-        <button class="btn btn-sm" data-action="toggle-learn" type="button">Schließen</button>
-      </div>
-      <p class="small muted">
-        Wie in der echten Prüfung darfst du in Microsoft Learn nachschlagen — die Prüfungszeit läuft dabei weiter
-        und die genutzte Learn-Zeit wird in der Auswertung separat angezeigt.
-      </p>
-      <div class="stack-sm" style="margin-top:10px;">
-        <a class="btn btn-primary btn-sm" href="${learnSearchUrl}" target="_blank" rel="noopener noreferrer">
-          Suche in Microsoft Learn öffnen ↗
-        </a>
-        <a class="btn btn-sm" href="https://learn.microsoft.com/en-us/azure/ai-foundry/" target="_blank" rel="noopener noreferrer">
-          Azure AI Foundry Doku ↗
-        </a>
-        <a class="btn btn-sm" href="https://learn.microsoft.com/en-us/azure/ai-services/" target="_blank" rel="noopener noreferrer">
-          Azure AI Services Übersicht ↗
-        </a>
-      </div>
+      </form>
+      ${isSimulation ? `
+        <p class="small muted">Die Prüfungszeit läuft weiter. Suchleiste geöffnet: <strong id="learn-elapsed">${session.learnDurationSec} s</strong></p>
+      ` : ""}
     </aside>
   `;
 }
@@ -1085,7 +1198,7 @@ function renderQuestionInput(q, session, lang, isRevealed, evalResult, ui) {
       : q.optionen.filter((o) => o.richtig).length;
     return `
       <div class="small muted" style="margin-top:6px;">
-        <strong>${escapeHtml(selectedArr.length)} von ${escapeHtml(targetCount)} gewählt</strong> · Jede richtige Auswahl zählt; falsche Zusatzauswahl mindert die Punktzahl.
+        <strong>${escapeHtml(selectedArr.length)} von ${escapeHtml(targetCount)} gewählt</strong> · Jede richtige Auswahl ist einen Punkt wert.
       </div>
       <div class="option-list" role="group" aria-label="Mehrfachauswahl">
         ${q.optionen
@@ -1495,12 +1608,95 @@ function formatUhrzeit(iso) {
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
 }
 
+function derivedExplanation(q, lang) {
+  if (q.erklaerungText || !q.lernhilfeAbgeleitet) return "";
+  const parts = [...(q.optionen || []).filter(o => o.richtig), ...(q.luecken || [])];
+  const reasons = [...new Set(parts.map(p => t(p.erklaerung, lang)).filter(Boolean))];
+  if (!reasons.length) return "";
+  const words = q.signalwoerter?.[lang] || [];
+  return `<div class="callout"><strong>Lösungsweg aus den Antwortbegründungen</strong>
+    ${words.length ? `<p>Hinweise im Text · ${words.map(escapeHtml).join(" · ")}</p>` : ""}
+    ${reasons.map(reason => `<p>${renderIllustrated(reason, renderStructuredExplanation)}</p>`).join("")}</div>`;
+}
+
+function renderIllustrated(text, format = escapeHtml) {
+  const links = new Set();
+  const candidates = /(?:!?\[([^\]\n]+)\]\()?(https?:\/\/[^\s<>"'()]+)\)?/gi;
+  const officialImage = /^https:\/\/learn\.microsoft\.com\/(?:[a-z0-9_-]+\/)*media\/(?:[a-z0-9_-]+\/)*[a-z0-9_][a-z0-9_.-]*\.(?:png|jpe?g|webp|gif)$/i;
+
+  const source = String(text ?? "");
+  let html = "", cursor = 0;
+  for (const match of source.matchAll(candidates)) {
+    const [, caption, rawUrl] = match;
+    const url = rawUrl.replace(/[.,;:!?]+$/, "");
+    const image = officialImage.test(url);
+    const page = caption && /^https:\/\/(?:learn\.microsoft\.com|documentintelligence\.ai\.azure\.com|portal\.azure\.com)\//i.test(url);
+    if (!image && !page) continue;
+    if (image && links.size >= 6 && !links.has(url)) continue;
+    const before = source.slice(cursor, match.index);
+    if (before) html += format(before);
+    cursor = match.index + (caption ? match[0].length : url.length);
+    const href = escapeHtml(url);
+    const label = escapeHtml(caption || "Screenshot");
+    if (!image) {
+      html += `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+    } else if (!links.has(url)) {
+      links.add(url);
+      html += `<div class="learn-screenshots">
+          <figure class="learn-screenshot">
+            <a href="${href}" target="_blank" rel="noopener noreferrer"
+              aria-label="${label} auf Microsoft Learn in voller Größe öffnen">
+              <img src="${href}" alt="${label}" loading="lazy" decoding="async" referrerpolicy="no-referrer">
+            </a>
+            <figcaption class="small">
+              ${label} · <a href="${href}" target="_blank" rel="noopener noreferrer">Original auf Microsoft Learn ↗</a>
+            </figcaption>
+          </figure>
+        </div>`;
+    }
+  }
+  return html + (cursor < source.length ? format(source.slice(cursor)) : "");
+}
+
+function readButton(mode, label) {
+  return `<button type="button" class="btn btn-sm" data-read="${mode}">▷ ${label} vorlesen</button>`;
+}
+
+function readerBar(q, lang) {
+  return `<div data-reader="${escapeHtml(q.id)}-${lang}" style="margin-bottom:14px">
+    <div class="inline-controls" style="flex-wrap:wrap">
+      ${readButton("task", "Aufgabe")}
+      <label class="small">readFREE · Stimme
+        <select class="input" style="width:auto" aria-label="Vorlesestimme">
+          <option value="klaus">Klaus · MAI</option>
+          <option value="sadaltager">Sadaltager · Gemini</option>
+          <option value="erinome">Erinome · Gemini</option>
+        </select>
+      </label>
+    </div>
+    <div class="small muted">Beim Vorlesen wird der gewählte Text über OpenRouter verarbeitet. Es können Kosten entstehen.</div>
+    <div style="position:fixed;bottom:12px;right:12px;max-width:92vw;z-index:90;background:var(--surface);border-radius:8px" class="reading-controls">
+      <span class="small" role="status" data-read-status></span>
+      <label class="small" data-read-speed-box hidden>Tempo
+        <input type="range" min="0.6" max="2" step="0.1" value="1" aria-label="Vorlesetempo" data-read-speed>
+        <span data-read-speed-value>1,0×</span>
+      </label>
+      <button class="btn btn-sm" type="button" data-read-pause hidden>Pause</button>
+      <button class="btn btn-sm" type="button" data-read-stop hidden>Stopp</button>
+    </div>
+  </div>`;
+}
+
+function jobBadge(e) {
+  return `<span class="badge" style="white-space:normal;overflow-wrap:anywhere">${escapeHtml(ZIEL_NAMEN[e.ziel] || e.ziel)} · <span data-job-progress="${escapeHtml(e.auftrag)}">${escapeHtml(progressText(e))}</span></span>`;
+}
+
 function renderBewertungEintrag(e) {
   if (e.status !== "bewertet" || !e.bewertung) {
     return `
       <div class="callout loesungsweg-offen" style="margin-top:8px;">
-        ⏳ Wartet auf die Bewertung von ${escapeHtml(ZIEL_NAMEN[e.ziel] || e.ziel)} (eingereicht ${escapeHtml(formatUhrzeit(e.erstelltAm))}).
-        <details style="margin-top:6px;"><summary class="small">Deine Erklärung</summary><div class="small" style="white-space:pre-wrap;">${escapeHtml(e.begruendung)}</div></details>
+        ${jobBadge(e)}
+        <details style="margin-top:6px;"><summary class="small">Deine Erklärung</summary>${readButton("own", "Eigene Erklärung")}<div class="small" style="white-space:pre-wrap;">${escapeHtml(e.begruendung)}</div></details>
       </div>`;
   }
   const b = e.bewertung;
@@ -1510,35 +1706,42 @@ function renderBewertungEintrag(e) {
     <div class="callout ${klasse} loesungsweg-bewertung" style="margin-top:8px;">
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
         <strong>${urteilText}</strong>
+        <span class="small">✓ Antwort angekommen</span>
         <span class="badge">Tiefe ${escapeHtml(b.tiefe)}/4 · ${escapeHtml(tiefeLabel(b.tiefe))}</span>
         <span class="badge">${escapeHtml(b.thema)}</span>
         <span class="small muted">${escapeHtml(ZIEL_NAMEN[e.ziel] || e.ziel)} · ${escapeHtml(formatUhrzeit(b.bewertetAm))}</span>
       </div>
-      <div class="small" style="white-space:pre-wrap;margin-top:6px;">${escapeHtml(b.feedback)}</div>
+      ${readButton("feedback", "KI-Erklärung")}
+      <div class="small" style="white-space:pre-wrap;margin-top:6px;">${renderIllustrated(b.feedback)}</div>
       ${
         b.luecken && b.luecken.length
           ? `<div class="small" style="margin-top:6px;"><strong>Nacharbeiten:</strong><ul style="margin:4px 0 0 18px;">${b.luecken.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul></div>`
           : ""
       }
-      <details style="margin-top:6px;"><summary class="small">Deine Erklärung</summary><div class="small" style="white-space:pre-wrap;">${escapeHtml(e.begruendung)}</div></details>
+      <details style="margin-top:6px;"><summary class="small">Deine Erklärung</summary>${readButton("own", "Eigene Erklärung")}<div class="small" style="white-space:pre-wrap;">${escapeHtml(e.begruendung)}</div></details>
     </div>`;
 }
 
-function renderLoesungswegPanel(q, ui, isRevealed) {
+function renderLoesungswegPanel(q, ui, isRevealed, hatBereitsGewaehlt = false) {
   const eintraege = (ui.bewertungen || [])
     .filter((e) => e.questionId === q.id)
     .sort((a, b) => String(b.erstelltAm).localeCompare(String(a.erstelltAm)));
   const zielName = ZIEL_NAMEN[ui.anChatTarget] || "Antigravity";
-  const sperre = ui.loesungswegSending || ui.anChatSending;
+  const sperre = ui.loesungswegSending || ui.rueckfrageSending || ui.anChatSending;
+  const voiceRecordingLw = ui.voiceState === "recording" && ui.voiceTarget === "loesungsweg";
+  const voiceTranscribingLw = ui.voiceState === "transcribing" && ui.voiceTarget === "loesungsweg";
+  const voiceRecordingRf = ui.voiceState === "recording" && ui.voiceTarget === "rueckfrage";
+  const voiceTranscribingRf = ui.voiceState === "transcribing" && ui.voiceTarget === "rueckfrage";
+  const voiceBusyOther = (target) => ui.voiceState !== "idle" && ui.voiceTarget !== target;
 
   if (isRevealed) {
-    // #83: nach dem Auflösen die neueste Erklärung offen, frühere Versuche eingeklappt.
-    if (eintraege.length === 0) return "";
+    // #83: nach dem Auflösen die neueste Erklärung offen, frühere Versuche eingeklappt + Rückfrage-Feld für Erklär-Session.
     const [neueste, ...fruehere] = eintraege;
+    const rfEntwurf = (ui.rueckfrage || {})[q.id] || "";
     return `
-    <section id="loesungsweg-panel" class="card loesungsweg-panel" aria-label="Bewertung deines Lösungswegs" style="margin-top:14px;padding:14px;">
-      <h3 style="font-size:15px;margin:0 0 4px;">Dein Lösungsweg</h3>
-      ${renderBewertungEintrag(neueste)}
+    <section id="loesungsweg-panel" class="card loesungsweg-panel" aria-label="Bewertung deines Lösungswegs und Rückfragen" style="margin-top:14px;padding:14px;">
+      <h3 style="font-size:15px;margin:0 0 4px;">Dein Lösungsweg &amp; Erklär-Session</h3>
+      ${neueste ? renderBewertungEintrag(neueste) : `<p class="small muted" style="margin:4px 0 8px;">Noch keine Erklärung eingereicht — stelle unten direkt eine Rückfrage an ${escapeHtml(zielName)}.</p>`}
       ${
         fruehere.length
           ? `<details id="loesungsweg-frueher" style="margin-top:8px;"><summary class="small">Frühere Erklärungen (${fruehere.length})</summary>${fruehere
@@ -1547,6 +1750,20 @@ function renderLoesungswegPanel(q, ui, isRevealed) {
               .join("")}</details>`
           : ""
       }
+      <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">
+        <label class="small" for="input-rueckfrage" style="font-weight:600;display:block;margin-bottom:4px;">💬 Rückfrage oder Nachbesserung an ${escapeHtml(zielName)}</label>
+        <textarea id="input-rueckfrage" class="input" data-qid="${escapeHtml(q.id)}" rows="2" maxlength="4000" style="width:100%;resize:vertical;" placeholder="Z. B. „Warum scheidet Option C hier genau aus?“ oder deine verbesserte Erklärung für Tiefe 4/4 …" ${sperre ? "disabled" : ""}>${escapeHtml(rfEntwurf)}</textarea>
+        <div class="inline-controls" style="margin-top:8px;">
+          <button id="btn-voice-rueckfrage" class="btn btn-sm ${voiceRecordingRf ? "btn-danger-pulse" : ""}" data-action="toggle-voice" data-voice-target="rueckfrage" type="button" ${sperre || voiceBusyOther("rueckfrage") || voiceTranscribingRf ? "disabled" : ""} title="Rückfrage per Mikrofon einsprechen (typeFREE/Whisper)">
+            ${voiceRecordingRf ? "⏹ Aufnahme stoppen" : voiceTranscribingRf ? "⏳ Transkribiere…" : "🎤 Einsprechen"}
+          </button>
+          <button id="btn-submit-rueckfrage" class="btn btn-primary btn-sm" data-action="submit-rueckfrage" type="button" ${sperre || ui.voiceState !== "idle" ? "disabled" : ""}>
+            ${ui.rueckfrageSending ? "Sende…" : `Rückfrage senden → ${escapeHtml(zielName)}`}
+          </button>
+          <span class="small muted">Enter = senden</span>
+        </div>
+        ${renderMeldung(ui, "eingabe", q.id)}
+      </div>
     </section>`;
   }
 
@@ -1556,16 +1773,22 @@ function renderLoesungswegPanel(q, ui, isRevealed) {
     <section id="loesungsweg-panel" class="card loesungsweg-panel" aria-label="Lösungsweg erklären" style="margin-top:14px;padding:14px;">
       <h3 style="font-size:15px;margin:0 0 4px;">Dein Lösungsweg</h3>
       <p class="small muted" style="margin:0 0 8px;">
-        Erkläre, welche Antwort du nimmst und warum die anderen nicht passen. Tippen oder mit typeFREE diktieren.
-        Beim Einreichen wird die genannte Antwort angekreuzt, die Frage aufgelöst und die oben gewählte KI bewertet Richtigkeit und Wissenstiefe.
+        Erkläre, welche Antwort du nimmst und warum die anderen nicht passen. Tippen, per 🎤 Mikrofon einsprechen oder mit typeFREE diktieren.
+        Beim Einreichen gilt deine angeklickte Auswahl; ohne Klick wird die genannte Antwort erkannt, die Frage aufgelöst und die oben gewählte KI bewertet Richtigkeit und Wissenstiefe.
       </p>
       <textarea id="input-loesungsweg" class="input" data-qid="${escapeHtml(q.id)}" rows="4" maxlength="4000" style="width:100%;resize:vertical;" placeholder="Antwort B – Signalwort … deshalb … Option C scheidet aus, weil …" ${sperre ? "disabled" : ""}>${escapeHtml(entwurf)}</textarea>
-      <div id="loesungsweg-erkannt" class="small muted" style="margin-top:4px;min-height:1.2em;" aria-live="polite">${escapeHtml(erkennungsHinweis(q, entwurf))}</div>
+      <div id="loesungsweg-erkannt" class="small muted" style="margin-top:4px;min-height:1.2em;" aria-live="polite">${escapeHtml(erkennungsHinweis(q, entwurf, hatBereitsGewaehlt))}</div>
       <div class="inline-controls" style="margin-top:8px;">
-        <button id="btn-submit-loesungsweg" class="btn btn-primary btn-sm" data-action="submit-loesungsweg" type="button" ${sperre ? "disabled" : ""}>
+        ${readButton("draft", "Mein Lösungsweg")}
+        <button id="btn-voice-loesungsweg" class="btn btn-sm ${voiceRecordingLw ? "btn-danger-pulse" : ""}" data-action="toggle-voice" data-voice-target="loesungsweg" type="button" ${sperre || voiceBusyOther("loesungsweg") || voiceTranscribingLw ? "disabled" : ""} title="Lösungsweg per Mikrofon einsprechen (typeFREE/Whisper)">
+          ${voiceRecordingLw ? "⏹ Aufnahme stoppen" : voiceTranscribingLw ? "⏳ Transkribiere…" : "🎤 Einsprechen"}
+        </button>
+        <button id="btn-submit-loesungsweg" class="btn btn-primary btn-sm" data-action="submit-loesungsweg" type="button" ${sperre || ui.voiceState !== "idle" ? "disabled" : ""}>
           ${ui.loesungswegSending ? "Sende…" : `Einreichen &amp; auflösen → ${escapeHtml(zielName)}`}
         </button>
+        <span class="small muted">Enter = absenden · Shift+Enter = neue Zeile</span>
       </div>
+      ${renderMeldung(ui, "eingabe", q.id)}
     </section>
   `;
 }
@@ -1625,6 +1848,12 @@ function renderResolutionPanel(q, evalResult, lang, ui) {
         ? "Teil-Treffer — nicht vollständig gelöst"
         : "Falsch / offen";
 
+  const hatKiBewertung = (ui?.bewertungen || []).some((e) => e && e.questionId === q.id);
+  const quelleSuffix =
+    q.loesungQuelle && q.loesungQuelle !== "verified"
+      ? ` (${escapeHtml(q.loesungQuelle === "community" ? "Community-Mehrheit" : q.loesungQuelle)})`
+      : "";
+
   return `
     <section id="resolution-panel" class="stack-sm" style="margin-top:16px;" aria-label="Auflösung und Begründung">
       <div class="callout ${verdictClass}">
@@ -1673,10 +1902,17 @@ function renderResolutionPanel(q, evalResult, lang, ui) {
 
       ${
         q.erklaerungText
-          ? `
+          ? hatKiBewertung
+            ? `
+            <details id="default-erklaerung-details" class="callout">
+              <summary style="cursor:pointer;font-weight:600;">Standard-Erklärung anzeigen${quelleSuffix}</summary>
+              <div class="small" style="margin-top:8px;">${renderIllustrated(q.erklaerungText, renderStructuredExplanation)}</div>
+            </details>
+          `
+            : `
             <div class="callout">
-              <strong>Erklärung${q.loesungQuelle && q.loesungQuelle !== "verified" ? ` (${escapeHtml(q.loesungQuelle === "community" ? "Community-Mehrheit" : q.loesungQuelle)})` : ""}:</strong>
-              <div class="small" style="margin-top:6px;">${renderStructuredExplanation(q.erklaerungText)}</div>
+              <strong>Erklärung${quelleSuffix}:</strong>
+              <div class="small" style="margin-top:6px;">${renderIllustrated(q.erklaerungText, renderStructuredExplanation)}</div>
             </div>
           `
           : ""
@@ -1731,8 +1967,11 @@ function renderResolutionPanel(q, evalResult, lang, ui) {
           : ""
       }
 
+      ${derivedExplanation(q, lang)}
       <div class="callout callout-primary">
         <strong>Merksatz:</strong> ${escapeHtml(t(q.merksatz, lang))}
+        ${(q.quellen || []).filter(s => /^https:\/\/learn\.microsoft\.com\//i.test(s?.url)).map(s =>
+          `<div class="small"><a href="${escapeHtml(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">Microsoft Learn · ${escapeHtml(s.titel || s.url)} ↗</a></div>`).join("")}
       </div>
     </section>
   `;
@@ -1823,9 +2062,8 @@ function renderReviewScreen(ctx, timerClass) {
 }
 
 function renderTrainerView(ctx) {
-  const { state, activeQuestions, ui } = ctx;
+  const { state, allQuestions, activeQuestions, ui } = ctx;
   const examCode = state.activeExam;
-  const profileState = state.profiles[examCode];
   const lang = state.language;
 
   if (activeQuestions.length === 0) {
@@ -1838,75 +2076,232 @@ function renderTrainerView(ctx) {
     `;
   }
 
-  const selectedId = ui.trainerQuestionId && activeQuestions.some((q) => q.id === ui.trainerQuestionId)
-    ? ui.trainerQuestionId
-    : activeQuestions[0].id;
-  const q = activeQuestions.find((item) => item.id === selectedId);
-  const existingNote = profileState.trainerNotes?.[q.id] || { erklaerung: "", abgehakteKernpunkte: [] };
-  const kernpunkte = Array.isArray(q.trainerKernpunkte) && q.trainerKernpunkte.length > 0
-    ? q.trainerKernpunkte
-    : [{ de: t(q.merksatz, "de"), en: t(q.merksatz, "en") }];
+  const questionById = new Map();
+  const questionNumById = new Map();
+  (allQuestions || activeQuestions).forEach((item, idx) => {
+    if (item?.id) {
+      questionById.set(item.id, item);
+      questionNumById.set(item.id, idx + 1);
+    }
+  });
+  activeQuestions.forEach((item, idx) => {
+    if (item?.id && !questionById.has(item.id)) {
+      questionById.set(item.id, item);
+      questionNumById.set(item.id, idx + 1);
+    }
+  });
+
+  // Neueste KI-Bewertung je Frage für dieses Prüfungsprofil
+  const bewertetAlle = (ui.bewertungen || [])
+    .filter((e) => e && e.status === "bewertet" && e.bewertung && (!e.exam || e.exam === examCode))
+    .sort((a, b) => String(a.bewertung.bewertetAm || a.erstelltAm || "").localeCompare(String(b.bewertung.bewertetAm || b.erstelltAm || "")));
+  const neuesteJeFrage = new Map();
+  for (const e of bewertetAlle) {
+    if (e.questionId) neuesteJeFrage.set(e.questionId, e);
+  }
+  const eintraege = [...neuesteJeFrage.values()].sort((a, b) => {
+    const rankA = a.bewertung.urteil === "falsch" ? 0 : a.bewertung.urteil === "teilweise" ? 1 : 2;
+    const rankB = b.bewertung.urteil === "falsch" ? 0 : b.bewertung.urteil === "teilweise" ? 1 : 2;
+    return rankA - rankB || a.bewertung.tiefe - b.bewertung.tiefe;
+  });
+
+  const bilanz = summarizeBewertungen(ui.bewertungen || [], examCode);
+  const nachbessern = eintraege.filter((e) => e.bewertung.urteil !== "richtig" || e.bewertung.tiefe <= 2);
+  const sicher = eintraege.filter((e) => e.bewertung.urteil === "richtig" && e.bewertung.tiefe >= 3);
+  const avgTiefe =
+    eintraege.length > 0
+      ? eintraege.reduce((sum, e) => sum + (Number(e.bewertung.tiefe) || 0), 0) / eintraege.length
+      : 0;
+
+  if (eintraege.length === 0) {
+    return `
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h1 class="card-title">Trainer-Stufe — Dein Wissens- &amp; Schwachstellen-Dashboard</h1>
+            <p class="card-sub">
+              Hier siehst du automatisch alle Themen-Stärken, konkreten Wissenslücken und gezieltes Nachtraining aus deinen KI-bewerteten Lösungswegen.
+            </p>
+          </div>
+          <button class="btn btn-sm" data-action="nav" data-view="home" type="button">Zur Startseite</button>
+        </div>
+        <div class="callout callout-primary" style="margin-top:8px;">
+          <strong>Noch keine KI-bewerteten Lösungswege für ${escapeHtml(examCode)} vorhanden.</strong>
+          <p class="small" style="margin:6px 0 12px;">
+            Starte den Lernmodus, erkläre vor dem Auflösen kurz deinen Lösungsweg und klicke auf „Einreichen &amp; auflösen“.
+            Danach erscheinen hier automatisch deine schwächsten Themen, konkreten Wissenslücken und 1-Klick-Nachtraining.
+          </p>
+          <button class="btn btn-primary btn-sm" data-action="start-learn" type="button">Lernmodus starten</button>
+        </div>
+      </section>
+    `;
+  }
+
+  const requestedFilter = ui.trainerFilter || (nachbessern.length > 0 ? "nachbessern" : "alle");
+  const activeFilter =
+    requestedFilter === "nachbessern" && nachbessern.length === 0
+      ? "alle"
+      : requestedFilter === "sicher" && sicher.length === 0
+        ? "alle"
+        : requestedFilter;
+
+  const sichtbar =
+    activeFilter === "nachbessern"
+      ? nachbessern
+      : activeFilter === "sicher"
+        ? sicher
+        : eintraege;
 
   return `
-    <section class="card">
-      <div class="card-header">
-        <div>
-          <h1 class="card-title">Trainer-Stufe — Selbst erklären statt wiedererkennen</h1>
-          <p class="card-sub">
-            Erkläre das Teilziel in eigenen Worten. Nach dem Speichern fließt dein Nachweis in Beherrschungsstufe 3/4 ein
-            und bleibt lokal gespeichert.
-          </p>
-        </div>
-        <button class="btn btn-sm" data-action="nav" data-view="home" type="button">Zur Startseite</button>
-      </div>
-
-      <label class="field-label" style="margin-bottom:14px;">
-        <span>Thema / Teilziel auswählen</span>
-        <select id="select-trainer-question" class="select">
-          ${activeQuestions
-            .map((item) => {
-              const done = (profileState.trainerNotes || {})[item.id] ? "✓ " : "";
-              return `<option value="${escapeHtml(item.id)}" ${item.id === q.id ? "selected" : ""}>${done}${escapeHtml(item.bereich)} — ${escapeHtml(item.teilziel)} (${escapeHtml(item.id)})</option>`;
-            })
-            .join("")}
-        </select>
-      </label>
-
-      <div class="callout" style="margin-top:0;">
-        <div class="small muted">${escapeHtml(q.bereich)} · Teilziel: <strong>${escapeHtml(q.teilziel)}</strong></div>
-        <p style="margin:8px 0 0;">${escapeHtml(t(q.text, lang))}</p>
-      </div>
-
-      <div class="stack-md" style="margin-top:14px;">
-        <label class="field-label">
-          <span>Deine eigene Erklärung (Warum diese Architektur / warum sind Alternativen falsch?)</span>
-          <textarea id="input-trainer-text" class="textarea" placeholder="Erkläre den Zusammenhang so, als würdest du ihn einem Kollegen beibringen...">${escapeHtml(existingNote?.erklaerung || "")}</textarea>
-        </label>
-
-        <div>
-          <strong class="small">Selbstprüfung gegen Kernpunkte:</strong>
-          <div class="stack-sm" style="margin-top:8px;">
-            ${kernpunkte
-              .map((kp, idx) => {
-                const checked = (existingNote.abgehakteKernpunkte || []).includes(idx);
-                return `
-                  <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer;">
-                    <input type="checkbox" class="trainer-check" data-kp-index="${idx}" ${checked ? "checked" : ""}>
-                    <span class="small">${escapeHtml(t(kp, lang))}</span>
-                  </label>
-                `;
-              })
-              .join("")}
+    <div class="stack-md">
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h1 class="card-title">Trainer-Stufe — Schwachstellen &amp; Wissenstiefe (${escapeHtml(examCode)})</h1>
+            <p class="card-sub">
+              Übersicht aller KI-bewerteten Lösungswege: Schwächste Themen und konkrete Wissenslücken stehen ganz oben – direkt mit 1 Klick nachtrainierbar.
+            </p>
+          </div>
+          <div class="inline-controls">
+            ${
+              nachbessern.length > 0
+                ? `<button id="btn-train-all-weak-expl" class="btn btn-primary btn-sm" data-action="train-trainer-questions" data-mode="nachbessern" type="button">🎯 ${nachbessern.length} Schwachstellen nachtrainieren</button>`
+                : ""
+            }
+            <button class="btn btn-sm" data-action="nav" data-view="home" type="button">Zur Startseite</button>
           </div>
         </div>
 
-        <div class="inline-controls">
-          <button id="btn-save-trainer" class="btn btn-primary" data-action="save-trainer" data-qid="${escapeHtml(q.id)}" type="button">
-            Erklärung lokal speichern
-          </button>
+        <div class="kpi-row" style="margin-top:12px;">
+          <div class="kpi-tile">
+            <div class="kpi-label">Erklärte Fragen</div>
+            <div class="kpi-val">${eintraege.length}</div>
+          </div>
+          <div class="kpi-tile">
+            <div class="kpi-label">Ø Wissenstiefe</div>
+            <div class="kpi-val">${escapeHtml(avgTiefe.toFixed(1).replace(".", ","))} / 4</div>
+          </div>
+          <div class="kpi-tile">
+            <div class="kpi-label">Sicher (Tiefe 3–4)</div>
+            <div class="kpi-val" style="color:var(--success);">${sicher.length}</div>
+          </div>
+          <div class="kpi-tile">
+            <div class="kpi-label">Nachbessern nötig</div>
+            <div class="kpi-val" style="color:${nachbessern.length > 0 ? "var(--danger)" : "var(--success)"};">${nachbessern.length}</div>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+
+      <section class="card" aria-label="Themen-Übersicht nach Wissenstiefe">
+        <h2 class="card-title" style="font-size:17px;margin-bottom:4px;">Themen-Übersicht (schwächste zuerst)</h2>
+        <p class="small muted" style="margin:0 0 12px;">Sortiert nach Trefferquote und durchschnittlicher Wissenstiefe (0–4).</p>
+        <div class="stack-sm">
+          ${bilanz.themen
+            .map((th) => {
+              const pct = Math.max(4, Math.min(100, Math.round((th.tiefeSchnitt / 4) * 100)));
+              const barColor =
+                th.tiefeSchnitt < 2 ? "var(--danger)" : th.tiefeSchnitt < 3 ? "var(--warning)" : "var(--success)";
+              return `
+                <div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+                    <div>
+                      <strong>${escapeHtml(th.thema)}</strong>
+                      <span class="small muted" style="margin-left:8px;">${th.richtig}/${th.anzahl} richtig · Ø Tiefe <strong>${escapeHtml(th.tiefeSchnitt.toFixed(1).replace(".", ","))}/4</strong></span>
+                    </div>
+                    <button class="btn btn-sm" data-action="train-trainer-topic" data-topic="${escapeHtml(th.thema)}" type="button">
+                      ↻ Thema üben (${th.anzahl})
+                    </button>
+                  </div>
+                  <div style="height:6px;border-radius:999px;background:var(--surface-2, rgba(148,163,184,0.2));margin-top:8px;overflow:hidden;">
+                    <div style="height:100%;width:${pct}%;background:${barColor};border-radius:999px;"></div>
+                  </div>
+                </div>
+              `;
+            })
+            .join("")}
+        </div>
+      </section>
+
+      <section class="card" aria-label="Fragen und konkrete Wissenslücken">
+        <div class="card-header" style="margin-bottom:12px;">
+          <div>
+            <h2 class="card-title" style="font-size:17px;margin-bottom:2px;">Konkrete Fragen &amp; Wissenslücken</h2>
+            <p class="small muted" style="margin:0;">Jede Karte zeigt direkt deine Lücken und startet die Frage mit einem Klick neu.</p>
+          </div>
+          <div class="inline-controls">
+            <button class="btn btn-sm ${activeFilter === "nachbessern" ? "btn-primary" : ""}" data-action="trainer-filter" data-filter="nachbessern" type="button" ${nachbessern.length === 0 ? "disabled" : ""}>
+              Nachbessern (${nachbessern.length})
+            </button>
+            <button class="btn btn-sm ${activeFilter === "alle" ? "btn-primary" : ""}" data-action="trainer-filter" data-filter="alle" type="button">
+              Alle (${eintraege.length})
+            </button>
+            <button class="btn btn-sm ${activeFilter === "sicher" ? "btn-primary" : ""}" data-action="trainer-filter" data-filter="sicher" type="button" ${sicher.length === 0 ? "disabled" : ""}>
+              Sicher (${sicher.length})
+            </button>
+          </div>
+        </div>
+
+        <div class="stack-sm">
+          ${sichtbar
+            .map((e) => {
+              const b = e.bewertung;
+              const qObj = questionById.get(e.questionId);
+              const qNum = questionNumById.get(e.questionId);
+              const rawTitle = qObj ? t(qObj.text, lang) : e.questionId;
+              const preview = String(rawTitle || "").replace(/\s+/g, " ").trim().slice(0, 145);
+              const cls =
+                b.urteil === "richtig" && b.tiefe >= 3
+                  ? "callout-success"
+                  : b.urteil === "falsch" || b.tiefe <= 1
+                    ? "callout-danger"
+                    : "callout-warning";
+              const urteilLabel =
+                b.urteil === "richtig" ? "✓ Richtig" : b.urteil === "teilweise" ? "◐ Teilweise" : "✗ Falsch";
+              const luecken = Array.isArray(b.luecken) ? b.luecken.filter(Boolean) : [];
+              return `
+                <article class="callout ${cls}" style="margin-top:0;padding:12px 14px;">
+                  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
+                    <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+                      ${qNum ? `<strong>Frage ${qNum}</strong>` : `<strong>${escapeHtml(e.questionId)}</strong>`}
+                      <span class="badge">${urteilLabel}</span>
+                      <span class="badge">Tiefe ${escapeHtml(b.tiefe)}/4 · ${escapeHtml(tiefeLabel(b.tiefe))}</span>
+                      <span class="badge">${escapeHtml(b.thema || "Sonstiges")}</span>
+                    </div>
+                    ${
+                      qObj
+                        ? `<button class="btn btn-sm btn-primary" data-action="train-trainer-single" data-qid="${escapeHtml(e.questionId)}" type="button">↻ Frage üben</button>`
+                        : ""
+                    }
+                  </div>
+                  <div class="small" style="margin-top:6px;font-weight:500;">${escapeHtml(preview)}${rawTitle.length > 145 ? "…" : ""}</div>
+                  ${
+                    luecken.length > 0
+                      ? `
+                        <div class="small" style="margin-top:8px;">
+                          <strong>Nacharbeiten:</strong>
+                          <ul style="margin:4px 0 0 18px;">
+                            ${luecken.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}
+                          </ul>
+                        </div>
+                      `
+                      : `<div class="small muted" style="margin-top:6px;">Keine offenen Wissenslücken gemeldet.</div>`
+                  }
+                  <details style="margin-top:8px;">
+                    <summary class="small" style="cursor:pointer;">KI-Feedback &amp; meine Erklärung anzeigen</summary>
+                    <div class="small" style="margin-top:6px;white-space:pre-wrap;">${renderIllustrated(b.feedback)}</div>
+                    ${
+                      e.begruendung
+                        ? `<div class="small muted" style="margin-top:6px;padding-top:6px;border-top:1px solid var(--border);white-space:pre-wrap;"><strong>Deine Erklärung:</strong>\n${escapeHtml(e.begruendung)}</div>`
+                        : ""
+                    }
+                  </details>
+                </article>
+              `;
+            })
+            .join("")}
+        </div>
+      </section>
+    </div>
   `;
 }
 
@@ -1967,23 +2362,28 @@ function renderFormsView(ctx) {
 }
 
 function renderEvaluationView(ctx) {
-  const { state, allQuestions, lastSummary, ui } = ctx;
+  const { state, allQuestions, reviewQuestions = allQuestions, lastSummary, ui } = ctx;
   const examCode = state.activeExam;
   const profileState = state.profiles[examCode];
   const lang = state.language;
-  const qById = new Map(allQuestions.map((q) => [q.id, q]));
+  const qById = new Map(reviewQuestions.map((q) => [q.id, q]));
 
   const summary = lastSummary && lastSummary.pruefung === examCode ? lastSummary : null;
   const simRuns = profileState.simulationRuns || [];
   const learnRuns = profileState.learningRuns || [];
+  const runs = [...simRuns, ...learnRuns];
+  const selectedRun = runs.find((run) => run.id === ui.selectedRunId);
+  const latestRun = summary && runs.findLast((run) => run.modus === summary.modus && run.abgeschlossenAm === summary.abgeschlossenAm);
+  const detailRun = selectedRun || latestRun;
 
   return `
     <div class="stack-md">
+      ${detailRun ? renderAttemptDetails(detailRun, qById, lang) : ""}
       ${renderErklaerBilanz(ui, examCode)}
       ${
-        summary
-          ? renderSummaryReport(summary, qById, lang, ui)
-          : `
+        summary && !selectedRun
+          ? renderSummaryReport(summary, qById, lang, ui, Boolean(detailRun?.versuchsdaten))
+          : selectedRun ? "" : `
             <section class="card">
               <h1 class="card-title">Auswertung (${escapeHtml(examCode)})</h1>
               <p class="muted" style="margin-top:6px;">
@@ -2022,7 +2422,7 @@ function renderEvaluationView(ctx) {
   `;
 }
 
-function renderSummaryReport(summary, qById, lang, ui) {
+function renderSummaryReport(summary, qById, lang, ui, hasAttemptDetails) {
   const wrongItems = summary.einzelergebnisse.filter((item) => !item.bewertung.vollstaendigRichtig);
   const scoreClass =
     summary.interneSkala1000 >= 850
@@ -2069,7 +2469,7 @@ function renderSummaryReport(summary, qById, lang, ui) {
           <div class="callout ${summary.pruefungsreife.status === "reif" ? "callout-success" : "callout-primary"}" style="margin-top:0;">
             <strong>Prüfungsreife: ${
               summary.pruefungsreife.status === "reif"
-                ? "Nachgewiesen"
+                ? "2 × ≥ 850 erreicht"
                 : summary.pruefungsreife.status === "noch_nicht"
                   ? "Noch nicht erreicht"
                   : "Nur über Simulationen"
@@ -2162,7 +2562,7 @@ function renderSummaryReport(summary, qById, lang, ui) {
       }
 
       ${
-        wrongItems.length > 0
+        hasAttemptDetails ? "" : wrongItems.length > 0
           ? `
             <div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border);">
               <button id="btn-toggle-wrong-review" class="btn btn-primary" data-action="toggle-wrong-review" type="button">
@@ -2184,7 +2584,9 @@ function renderSummaryReport(summary, qById, lang, ui) {
                               </div>
                               <p class="small" style="margin:6px 0;">${escapeHtml(t(q.text, lang))}</p>
                               <div class="small"><strong>Bewertung:</strong> ${escapeHtml(item.bewertung.zusammenfassung)}</div>
-                              <div class="small" style="margin-top:6px;"><strong>Merksatz:</strong> ${escapeHtml(t(q.merksatz, lang))}</div>
+                              <div class="small" style="margin-top:6px;"><strong>Merksatz:</strong> ${escapeHtml(t(q.merksatz, lang))}
+        ${(q.quellen || []).filter(s => /^https:\/\/learn\.microsoft\.com\//i.test(s?.url)).map(s =>
+          `<div class="small"><a href="${escapeHtml(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">Microsoft Learn · ${escapeHtml(s.titel || s.url)} ↗</a></div>`).join("")}</div>
                               ${
                                 q.quellen?.[0]
                                   ? `<div class="small" style="margin-top:4px;">Quelle: <a href="${escapeHtml(safeUrl(q.quellen[0].url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(q.quellen[0].titel)} ↗</a></div>`
@@ -2206,12 +2608,55 @@ function renderSummaryReport(summary, qById, lang, ui) {
   `;
 }
 
+function renderAttemptDetails(run, questions, lang) {
+  const items = run.versuchsdaten?.fragen;
+  const falsch = (items || []).filter((item) => !item.richtig).length;
+  const runId = escapeHtml(run.id);
+  return `
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h1 class="card-title">Abgeschlossener Versuch</h1>
+          <p class="card-sub">${escapeHtml(new Date(run.abgeschlossenAm).toLocaleString("de-DE"))} · ${n(run.rohpunkte)}/${n(run.maxPunkte)} Punkte</p>
+        </div>
+        <div class="inline-controls">
+          ${falsch ? `<button class="btn btn-primary" type="button" data-action="practice-run-wrong" data-run="${runId}">${falsch} falsche ${falsch === 1 ? "Frage" : "Fragen"} im Lernmodus üben</button>` : ""}
+          ${items?.length && run.modus === "simulation" ? `<button class="btn" type="button" data-action="repeat-run" data-run="${runId}">Prüfung wiederholen</button>` : ""}
+        </div>
+      </div>
+      ${items?.length ? `
+        <details open>
+          <summary>Problemfragen (${falsch})</summary>
+          ${renderAttemptQuestions(runId, items, questions, lang, true)}
+        </details>
+        <details>
+          <summary>Alle Fragen (${items.length})</summary>
+          ${renderAttemptQuestions(runId, items, questions, lang, false)}
+        </details>`
+        : '<p class="muted">Bei diesem älteren Versuch wurde nur das Gesamtergebnis gespeichert.</p>'}
+    </section>
+  `;
+}
+
+function renderAttemptQuestions(runId, items, questions, lang, onlyProblems) {
+  return `<ol class="stack-sm">${items.map((item, index) => {
+    if (onlyProblems && item.richtig) return "";
+    const question = questions.get(item.id);
+    const label = question ? t(question.frage, lang) : item.id;
+    return `<li value="${index + 1}">
+      ${question ? `<button class="btn" type="button" data-action="review-run-question" data-run="${runId}" data-question="${escapeHtml(item.id)}">${escapeHtml(label)}</button>`
+        : `<span>${escapeHtml(label)} · Frage nicht verfügbar</span>`}
+      <span class="badge">${n(item.punkte)}/${n(item.maxPunkte)} Punkte</span>
+    </li>`;
+  }).join("")}</ol>`;
+}
+
 function renderRunHistoryTable(runs, isSim) {
   const validRuns = Array.isArray(runs) ? runs.filter((r) => r && typeof r === "object") : [];
   if (validRuns.length === 0) {
     return `<p class="muted small">Noch keine ${isSim ? "Prüfungssimulationen" : "Lernläufe"} gespeichert.</p>`;
   }
-  const latest = [...validRuns].reverse().slice(0, 8);
+  const latest = [...validRuns].reverse();
   return `
     <table class="req-table">
       <thead>
@@ -2220,6 +2665,7 @@ function renderRunHistoryTable(runs, isSim) {
           <th>Punkte</th>
           <th>Neu-Anteil</th>
           <th>${isSim ? "Intern" : "Modus"}</th>
+          <th>Details</th>
         </tr>
       </thead>
       <tbody>
@@ -2227,10 +2673,11 @@ function renderRunHistoryTable(runs, isSim) {
           .map(
             (r) => `
             <tr>
-              <td>${escapeHtml(r.abgeschlossenAm ? new Date(r.abgeschlossenAm).toLocaleDateString("de-DE") : "—")}</td>
+              <td>${escapeHtml(r.abgeschlossenAm ? new Date(r.abgeschlossenAm).toLocaleString("de-DE") : "—")}</td>
               <td>${n(r.rohpunkte)}/${n(r.maxPunkte)} (${n(r.prozent)} %)</td>
               <td>${n(r.anteilNeueFragen)} %</td>
-              <td>${isSim ? `${n(r.interneSkala1000)}/1000${r.qualifiziertFuerReife ? " ✓" : ""}` : escapeHtml(r.modus)}</td>
+              <td>${isSim ? `${n(r.interneSkala1000)}/1000${zaehltFuerReife(r) ? " ✓" : ""}` : escapeHtml(r.modus)}</td>
+              <td><button class="btn btn-sm" type="button" data-action="open-run" data-run="${escapeHtml(r.id)}">Ansehen</button></td>
             </tr>
           `
           )

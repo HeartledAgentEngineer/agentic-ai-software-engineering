@@ -31,7 +31,19 @@ function optionKeys(question) {
     .filter(Boolean);
 }
 
-/** Buchstaben nach einem Hinweiswort („Antwort B“, „Lösung: b und d“), Groß-/Kleinschreibung egal. */
+const AUSSCHLUSS_MUSTER =
+  /(?:ausschlie(?:ß|ss)|ausgeschlossen|scheide(?:t|n)\s+aus|f(?:ä|ae)llt\s+(?:auf\s+jeden\s+fall\s+)?(?:raus|weg)|(?:ist|w(?:ä|ae)re|sind)\s+(?:erstmal\s+)?(?:egal|falsch|ein\s+k(?:ö|oe)der|k(?:ö|oe)der|nicht|raus|weg)|nicht\s+(?:richtig|gemeint|n(?:ö|oe)tig)|brauchen\s+wir\s+nicht|kein(?:e|en)?\s+)/iu;
+
+function istAusgeschlossen(text, start, ende) {
+  const davor = String(text).slice(Math.max(0, start - 45), start);
+  const danach = String(text).slice(ende, Math.min(String(text).length, ende + 50));
+  // Prüfe nur innerhalb desselben Satzteils (bis Satzende . ! ? ;)
+  const lokalDavor = davor.split(/[.!?;]/).pop() || "";
+  const lokalDanach = (danach.split(/[.!?;]/)[0] || "");
+  return AUSSCHLUSS_MUSTER.test(`${lokalDavor} ${lokalDanach}`);
+}
+
+/** Buchstaben nach einem Hinweiswort („Antwort B“, „Lösung: b und d“, „B denke ich, ist richtig“). */
 function keysNachHinweis(text, keys) {
   const keyMuster = keys.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
   const liste = `(?:${keyMuster})(?:\\s*(?:,|;|/|\\+|&|und|and|sowie)\\s*(?:${keyMuster}))*`;
@@ -43,27 +55,44 @@ function keysNachHinweis(text, keys) {
       if (k && !treffer.includes(k)) treffer.push(k);
     }
   }
-  return treffer;
-}
-
-/** Alleinstehende Großbuchstaben, die einem Optionsschlüssel entsprechen („B, weil …“, „… also D“). */
-function freieKeys(text, keys) {
-  const treffer = [];
-  for (const k of keys) {
-    const re = new RegExp(`${KEY_GRENZE}${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}${KEY_ENDE}`, "u");
-    if (re.test(String(text))) treffer.push(k);
+  if (treffer.length === 0) {
+    const nachgestellt = new RegExp(
+      `${KEY_GRENZE}(${keyMuster})${KEY_ENDE}\\s*(?:denke\\s+ich\\s*,?\\s*)?(?:ist|w(?:ä|ae)re)\\s+(?:hier\\s+)?(?:richtig|korrekt|die\\s+(?:richtige|beste))`,
+      "giu"
+    );
+    for (const m of String(text).matchAll(nachgestellt)) {
+      const k = keys.find((key) => key.toLowerCase() === m[1].trim().toLowerCase());
+      if (k && !treffer.includes(k)) treffer.push(k);
+    }
   }
   return treffer;
 }
 
-/** Optionen, deren Text (de/en) vollständig im Lösungsweg vorkommt. */
+/** Alleinstehende Großbuchstaben, die einem Optionsschlüssel entsprechen („B, weil …“, „… also D“), ohne ausgeschlossene Köder. */
+function freieKeys(text, keys) {
+  const str = String(text);
+  const treffer = [];
+  for (const k of keys) {
+    const re = new RegExp(`${KEY_GRENZE}${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}${KEY_ENDE}`, "gu");
+    const matches = [...str.matchAll(re)];
+    const aktiv = matches.some((m) => !istAusgeschlossen(str, m.index, m.index + m[0].length));
+    if (aktiv) treffer.push(k);
+  }
+  return treffer;
+}
+
+/** Optionen, deren Text (de/en) vollständig im Lösungsweg vorkommt und nicht ausdrücklich ausgeschlossen wird. */
 function keysNachOptionstext(text, question) {
-  const norm = ` ${normalisiere(text)} `;
+  const str = String(text);
+  const norm = ` ${normalisiere(str)} `;
   const treffer = [];
   for (const opt of Array.isArray(question.optionen) ? question.optionen : []) {
     const passt = optionsText(opt).some((t) => {
       const n = normalisiere(t);
-      return n.length >= 2 && norm.includes(` ${n} `);
+      if (n.length < 2) return false;
+      const idx = norm.indexOf(` ${n} `);
+      if (idx === -1) return false;
+      return !istAusgeschlossen(norm, idx, idx + n.length + 2);
     });
     if (passt && typeof opt.key === "string") treffer.push(opt.key);
   }
@@ -170,9 +199,11 @@ export function hatAntwort(question, answer) {
   return false;
 }
 
-/** Kurzer Hinweis unter dem Lösungsweg, welche Antwort beim Einreichen angekreuzt wird (#83). */
-export function erkennungsHinweis(question, text) {
-  if (!question || !String(text || "").trim()) return "";
+/** Kurzer Hinweis unter dem Lösungsweg, welche Antwort beim Einreichen zählt (#83). */
+export function erkennungsHinweis(question, text, hatBereitsGewaehlt = false) {
+  if (!question) return "";
+  if (hatBereitsGewaehlt) return "Deine angeklickte Auswahl gilt (wird beim Einreichen nicht überschrieben).";
+  if (!String(text || "").trim()) return "";
   const erkannt = erkenneAntwort(question, text);
   if (erkannt) return `Erkannte Antwort: ${erkannt.anzeige}`;
   if (["dropdown", "zuordnung", "reihenfolge"].includes(question.form)) return "Bei diesem Aufgabentyp zählt die angeklickte Antwort.";

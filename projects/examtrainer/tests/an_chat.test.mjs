@@ -347,3 +347,215 @@ test("Session-Toolbar rendert Zurück/Weiter oben und Auto-Auflösen-Toggle nur 
   assert.match(simHtml, /id="btn-next-top"/);
   assert.doesNotMatch(simHtml, /id="chk-auto-reveal-next"/);
 });
+
+test("Tailscale-Serve-HTTPS-Origin darf Kontext syncen, Rückfrage senden, Bewertungen lesen und Audio transkribieren", async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "examtrainer-tailscale-"));
+  const calls = [];
+  const execFileImpl = (executable, args, options, callback) => {
+    const child = new EventEmitter();
+    child.stdin = new PassThrough();
+    child.kill = () => true;
+    const call = { args, stdin: "" };
+    child.stdin.on("data", (chunk) => { call.stdin += chunk.toString("utf-8"); });
+    child.stdin.on("finish", () => {
+      calls.push(call);
+      queueMicrotask(() => callback(null, JSON.stringify({ ok: true, status: "zugestellt", meldung: "OK" }), ""));
+    });
+    return child;
+  };
+  const transcribeAudioImpl = async (buf, mime, lang) => ({
+    ok: true,
+    text: `Transkribiert (${lang}, ${buf.length}B, ${mime})`,
+    provider: "test"
+  });
+  const server = createStaticServer(undefined, { dataDir, execFileImpl, transcribeAudioImpl });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = server.address().port;
+  const tsHost = "laptop-lenovo-yoga-530.tailba05b5.ts.net";
+
+  const httpReq = (method, reqPath, headers, bodyBuf = null) =>
+    new Promise((resolve, reject) => {
+      import("node:http").then(({ default: http }) => {
+        const req = http.request({ host: "127.0.0.1", port, method, path: reqPath, headers }, (res) => {
+          const chunks = [];
+          res.on("data", (c) => chunks.push(c));
+          res.on("end", () => resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString("utf-8") }));
+        });
+        req.on("error", reject);
+        if (bodyBuf) req.write(bodyBuf);
+        req.end();
+      });
+    });
+
+  try {
+    // 1. Unverschlüsseltes http://*.ts.net wird abgewiesen
+    const httpRejected = await httpReq(
+      "POST",
+      "/api/transkribieren",
+      { Host: tsHost, Origin: `http://${tsHost}`, "Content-Type": "audio/webm" },
+      Buffer.alloc(256, 1)
+    );
+    assert.equal(httpRejected.status, 403);
+
+    // 2. HTTPS über Tailscale Serve transkribiert Audio sauber
+    const tr = await httpReq(
+      "POST",
+      "/api/transkribieren?lang=de",
+      { Host: tsHost, Origin: `https://${tsHost}`, "Content-Type": "audio/webm" },
+      Buffer.alloc(256, 7)
+    );
+    assert.equal(tr.status, 200);
+    const trJson = JSON.parse(tr.body);
+    assert.equal(trJson.ok, true);
+    assert.match(trJson.text, /Transkribiert \(de, 256B/);
+
+    // 3. Nicht-Audio wird mit 415 abgewiesen
+    const wrongMime = await httpReq(
+      "POST",
+      "/api/transkribieren",
+      { Host: tsHost, Origin: `https://${tsHost}`, "Content-Type": "text/plain" },
+      Buffer.from("kein audio")
+    );
+    assert.equal(wrongMime.status, 415);
+
+    // 4. Sync + Rückfrage über Tailscale Serve HTTPS + GET /api/bewertungen
+    const sync = await httpReq(
+      "POST",
+      "/api/current",
+      { Host: tsHost, Origin: `https://${tsHost}`, "Content-Type": "application/json" },
+      Buffer.from(JSON.stringify({
+        view: "session",
+        activeExam: "AI-103",
+        language: "de",
+        modus: "lernmodus",
+        questionIndex: 0,
+        totalQuestions: 1,
+        revealed: true,
+        userAnswer: "B",
+        question: { id: "q-ts-1", form: "einzel", text: "Szenario", frage: "Frage?", optionen: [{ key: "B", de: "Opt B", richtig: true }] }
+      }))
+    );
+    assert.equal(sync.status, 200);
+    const { snapshotToken } = JSON.parse(sync.body);
+    assert.equal(typeof snapshotToken, "string");
+
+    const rf = await httpReq(
+      "POST",
+      "/api/an-chat",
+      { Host: tsHost, Origin: `https://${tsHost}`, "Content-Type": "application/json", "If-Match": snapshotToken },
+      Buffer.from(JSON.stringify({ ziel: "agy", rueckfrage: "Warum scheidet Option A hier genau aus?" }))
+    );
+    assert.equal(rf.status, 200);
+    const rfJson = JSON.parse(rf.body);
+    assert.equal(rfJson.ok, true);
+    assert.equal(typeof rfJson.auftrag, "string");
+    assert.equal(calls.length, 1);
+    assert.match(calls[0].stdin, /Rückfrage \(Erklär-Session\)/);
+    assert.match(calls[0].stdin, /Warum scheidet Option A hier genau aus\?/);
+
+    const bew = await httpReq("GET", "/api/bewertungen?exam=AI-103", { Host: tsHost, Origin: `https://${tsHost}` });
+    assert.equal(bew.status, 200);
+    const bewJson = JSON.parse(bew.body);
+    assert.equal(bewJson.ok, true);
+    assert.equal(bewJson.bewertungen.length, 1);
+    assert.match(bewJson.bewertungen[0].begruendung, /\[Rückfrage\]/);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("Lösungsweg-Panel rendert Mikrofon-Button und nach Auflösen das Rückfrage-Feld mit Mikrofon", () => {
+  const state = createInitialState();
+  const questions = STARTER_PACKS_BY_EXAM["AI-103"].fragen.slice(0, 1);
+  const session = createSession({ pruefung: "AI-103", modus: "lernmodus", questions });
+  const openHtml = renderApp({
+    state,
+    view: "session",
+    session,
+    allQuestions: questions,
+    activeQuestions: questions,
+    availablePacks: [],
+    weakQuestions: [],
+    caseStudiesMap: new Map(),
+    lastSummary: null,
+    ui: { flash: null, voiceState: "idle", voiceTarget: null, loesungsweg: {}, rueckfrage: {}, bewertungen: [] }
+  });
+  assert.match(openHtml, /id="btn-voice-loesungsweg"/);
+
+  session.revealed[questions[0].id] = { status: "richtig", erreichtePunkte: 1, maxPunkte: 1, zusammenfassung: "Richtig." };
+  const revealedHtml = renderApp({
+    state,
+    view: "session",
+    session,
+    allQuestions: questions,
+    activeQuestions: questions,
+    availablePacks: [],
+    weakQuestions: [],
+    caseStudiesMap: new Map(),
+    lastSummary: null,
+    ui: { flash: null, voiceState: "idle", voiceTarget: null, loesungsweg: {}, rueckfrage: {}, bewertungen: [] }
+  });
+  assert.match(revealedHtml, /id="input-rueckfrage"/);
+  assert.match(revealedHtml, /id="btn-voice-rueckfrage"/);
+  assert.match(revealedHtml, /id="btn-submit-rueckfrage"/);
+});
+
+test("Server-State-Sync (/api/state) speichert Lernstand atomar und liefert ihn über Tailscale HTTPS aus", async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "examtrainer-state-sync-"));
+  const server = createStaticServer(undefined, { dataDir });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = server.address().port;
+  const tsHost = "laptop-lenovo-yoga-530.tailba05b5.ts.net";
+
+  const httpReq = (method, reqPath, headers, bodyBuf = null) =>
+    new Promise((resolve, reject) => {
+      import("node:http").then(({ default: http }) => {
+        const req = http.request({ host: "127.0.0.1", port, method, path: reqPath, headers }, (res) => {
+          const chunks = [];
+          res.on("data", (c) => chunks.push(c));
+          res.on("end", () => resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString("utf-8") }));
+        });
+        req.on("error", reject);
+        if (bodyBuf) req.write(bodyBuf);
+        req.end();
+      });
+    });
+
+  try {
+    // 1. Anfangs leer
+    const init = await httpReq("GET", "/api/state", { Host: `127.0.0.1:${port}` });
+    assert.equal(init.status, 200);
+    assert.equal(JSON.parse(init.body).state, null);
+
+    // 2. PC speichert Stand via PUT /api/state
+    const pcState = createInitialState();
+    pcState.profiles["AI-103"].savedSession = { modus: "lernmodus", currentIndex: 57 };
+    const putRes = await httpReq(
+      "PUT",
+      "/api/state",
+      { Host: `127.0.0.1:${port}`, Origin: `http://127.0.0.1:${port}`, "Content-Type": "application/json" },
+      Buffer.from(JSON.stringify({ state: pcState }))
+    );
+    assert.equal(putRes.status, 200);
+    assert.equal(JSON.parse(putRes.body).ok, true);
+
+    // 3. Tablet holt denselben Stand über Tailscale HTTPS ab
+    const tabletGet = await httpReq("GET", "/api/state", { Host: tsHost, Origin: `https://${tsHost}` });
+    assert.equal(tabletGet.status, 200);
+    const parsed = JSON.parse(tabletGet.body);
+    assert.equal(parsed.state.profiles["AI-103"].savedSession.currentIndex, 57);
+
+    // 4. Fremd-Origin wird bei PUT abgewiesen
+    const foreignPut = await httpReq(
+      "PUT",
+      "/api/state",
+      { Host: `127.0.0.1:${port}`, Origin: "https://evil.example", "Content-Type": "application/json" },
+      Buffer.from(JSON.stringify({ state: pcState }))
+    );
+    assert.equal(foreignPut.status, 403);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});

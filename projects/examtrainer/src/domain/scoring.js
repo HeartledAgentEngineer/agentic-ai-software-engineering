@@ -3,6 +3,14 @@
  * Deterministisch, seiteneffektfrei, vollständig durch Unit- und Abnahmetests prüfbar.
  */
 
+export const REIFE_PUNKTE = 850;
+
+/** Zählt eine Simulation für „2 × hintereinander ≥ 850“? Maßgeblich ist die Punktzahl, auch bei früheren Läufen. */
+export function zaehltFuerReife(run) {
+  if (Number.isFinite(run?.interneSkala1000)) return run.interneSkala1000 >= REIFE_PUNKTE;
+  return Boolean(run?.qualifiziertFuerReife);
+}
+
 export function evaluateAnswer(question, userAnswer) {
   const form = question.form;
 
@@ -42,8 +50,9 @@ export function evaluateAnswer(question, userAnswer) {
     }
     const verpasst = [...correctKeys].filter((k) => !chosenSet.has(k));
     const maxPunkte = correctKeys.size;
-    // Abzug für falsche Zusatz-Auswahl verhindert Punktesammeln durch „alles ankreuzen“
-    const erreichtePunkte = Math.max(0, richtigGewaehlt - falschGewaehlt);
+    // Jede richtige Auswahl zählt einen Punkt, falsche Zusatzauswahl zieht nichts ab.
+    // Das entspricht der Formulierung der Prüfung („Jede richtige Auswahl ist einen Punkt wert“).
+    const erreichtePunkte = richtigGewaehlt;
     const vollstaendigRichtig = richtigGewaehlt === maxPunkte && falschGewaehlt === 0;
     const unbeantwortet = chosenArr.length === 0;
     const teilweiseRichtig = !vollstaendigRichtig && !unbeantwortet && richtigGewaehlt > 0;
@@ -408,7 +417,7 @@ export function computeRunSummary({
   const wiederholtProzent = repeatStats.maxPunkte > 0 ? Math.round((repeatStats.punkte / repeatStats.maxPunkte) * 100) : null;
   const anteilNeueFragen = questions.length > 0 ? newStats.anzahl / questions.length : 0;
 
-  // Prüfungsreife nur über echte Prüfungssimulationen UND mit überwiegend neuen Fragen (>= 60 %)
+  // Prüfungsreife nur über Prüfungssimulationen. Geübte Fragen zählen mit (#379), ihr Anteil steht im Hinweis.
   let pruefungsreife = {
     status: "nicht_anwendbar",
     qualifiziertDieserLauf: false,
@@ -418,30 +427,18 @@ export function computeRunSummary({
   };
 
   if (modus === "simulation") {
-    const genugNeueFragen = anteilNeueFragen >= 0.6;
-    const scoreReicht = interneSkala1000 >= 850;
-    const qualifiziertDieserLauf = scoreReicht && genugNeueFragen;
-
-    const history = [
-      ...previousSimulationRuns.map((r) =>
-        Boolean(r && (r.qualifiziertFuerReife ?? r.qualifiziertDieserLauf ?? r.pruefungsreife?.qualifiziertDieserLauf))
-      ),
-      qualifiziertDieserLauf
-    ];
+    const qualifiziertDieserLauf = zaehltFuerReife({ interneSkala1000 });
+    const history = [...previousSimulationRuns.map(zaehltFuerReife), qualifiziertDieserLauf];
     let streak = 0;
     for (let i = history.length - 1; i >= 0; i -= 1) {
       if (history[i]) streak += 1;
       else break;
     }
 
-    let hinweis;
-    if (streak >= 2) {
-      hinweis = "2 Simulationen in Folge mit mindestens 850 (interner Richtwert) und hohem Anteil neuer Fragen erreicht.";
-    } else if (scoreReicht && !genugNeueFragen) {
-      hinweis = "Hohe Punktzahl, aber überwiegend bereits geübte Fragen — zählt nicht als Nachweis echter Prüfungsreife.";
-    } else {
-      hinweis = `${streak} von 2 qualifizierten Simulationen in Folge (Ziel: ≥ 850 interne Punkte bei ≥ 60 % neuen Fragen).`;
-    }
+    const neu = `${Math.round(anteilNeueFragen * 100)} % der Fragen waren neu.`;
+    const hinweis = streak >= 2
+      ? `${streak} Simulationen in Folge mit mindestens 850 internen Punkten. ${neu}`
+      : `${streak} von 2 Simulationen in Folge mit mindestens 850 internen Punkten. ${neu}`;
 
     pruefungsreife = {
       status: streak >= 2 ? "reif" : "noch_nicht",

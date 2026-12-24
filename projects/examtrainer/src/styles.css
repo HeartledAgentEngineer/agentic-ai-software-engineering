@@ -1139,6 +1139,42 @@ button, input, select, textarea {
   color: var(--ink);
 }
 
+.case-legende {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 8px 0;
+}
+
+/* Projektfarben der Fallstudie nach dem Auflösen (#362). Das Symbol trägt die Information auch ohne Farbe. */
+.case-body .case-g {
+  --case-farbe: 148 163 184;
+  border-left: 4px solid rgb(var(--case-farbe));
+  background: rgb(var(--case-farbe) / 0.1);
+  border-radius: 4px;
+  padding: 2px 8px;
+  margin: 3px 0;
+}
+
+.case-body span.case-g {
+  display: inline-block;
+}
+
+.case-body li.case-g {
+  list-style: none;
+}
+
+.case-body .case-g::before { content: "⚪ "; }
+.case-body .case-g0 { --case-farbe: 59 130 246; }
+.case-body .case-g0::before { content: "🔵 "; }
+.case-body .case-g1 { --case-farbe: 249 115 22; }
+.case-body .case-g1::before { content: "🟠 "; }
+.case-body .case-g2 { --case-farbe: 168 85 247; }
+.case-body .case-g2::before { content: "🟣 "; }
+.case-body .case-g3 { --case-farbe: 34 197 94; }
+.case-body .case-g3::before { content: "🟢 "; }
+.case-body .case-stern::after { content: " ⭐"; }
+
 /* Resolution & Callouts */
 .callout {
   border-radius: var(--radius-md);
@@ -1147,6 +1183,9 @@ button, input, select, textarea {
   background: var(--surface-subtle);
   margin-top: 14px;
 }
+
+/* Abstand zu Kopfleiste und Vorleseleiste, wenn eine Meldung ins Bild geholt wird */
+[data-meldung] { scroll-margin: 90px 0 76px; }
 
 .callout-success {
   background: var(--success-soft);
@@ -1499,3 +1538,47 @@ button, input, select, textarea {
   background: var(--primary-soft);
   color: var(--primary);
 }
+
+.btn-danger-pulse {
+  background: var(--danger, #dc2626);
+  border-color: var(--danger, #dc2626);
+  color: #ffffff;
+  animation: et-rec-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes et-rec-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.72; }
+}
+
+.learn-screenshots {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.learn-screenshot {
+  margin: 0;
+  min-width: 0;
+}
+
+.learn-screenshot img {
+  display: block;
+  max-width: 100%;
+  max-height: 480px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.learn-screenshot figcaption {
+  margin-top: 4px;
+}
+
+[data-reader] [hidden] { display: none; }
+[data-reader] [role="status"]:has([data-read-status]:not(:empty)) { padding: 8px; border: 1px solid var(--border); box-shadow: 0 3px 14px #0002; }
+
+/* Orange, damit sich das gelesene Wort von gelben Signalwörtern abhebt */
+::highlight(readfree-word) { color: #141622; background-color: #ffa62b; }
+[data-read-speed-box] { white-space: nowrap; }
+[data-read-speed] { width: 110px; vertical-align: middle; accent-color: #ffa62b; }
+[data-read-speed-value] { display: inline-block; min-width: 2.4em; }

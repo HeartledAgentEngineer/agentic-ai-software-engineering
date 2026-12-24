@@ -95,14 +95,16 @@ test("Simulation: nächster Abschnitt erst nach Abschluss, danach kein Zurück",
   assert.equal(alle.filter((i) => i.gesperrt).length, 4);
 });
 
-test("Simulation: Ja/Nein-Serie am Abschnittsende springt nicht in den nächsten Abschnitt", () => {
+test("Simulation: Ja/Nein-Serie ist ein eigener Abschnitt und führt ohne Überprüfungsseite weiter (#366)", () => {
   const qs = [q("e1"), { ...q("s1", null, "serie") }, q("c1", "cs-a")];
   let s = createSession({ modus: "simulation", pruefung: "AI-103", questions: qs, durationMinutes: 5 });
-  s = navigateTo(s, 1).session;
+  assert.equal(canNavigateTo(s, 1), false);
+  s = closeCurrentSection(s).session;
   s = recordAnswer(s, "s1", "ja").session;
   s = confirmSeriesAndAdvance(s);
-  assert.equal(s.currentIndex, 1);
-  assert.equal(s.reviewMode, true);
+  assert.equal(s.currentIndex, 2);
+  assert.equal(s.reviewMode, false);
+  assert.equal(canNavigateTo(s, 1), false);
 });
 
 test("Abschnittssperre übersteht Speichern und Neuladen", () => {

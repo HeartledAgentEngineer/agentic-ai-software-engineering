@@ -15,7 +15,7 @@ Hole den Live-Stand der gerade geöffneten Frage über die lokale API:
 - PowerShell: `Invoke-RestMethod -Uri "http://127.0.0.1:4173/api/current.md"`
 - curl: `curl -s http://127.0.0.1:4173/api/current.md`
 
-Wenn der Server nicht erreichbar ist oder keine Frage offen ist, sage kurz Bescheid, dass ExamTrainer unter `http://127.0.0.1:4173/` gestartet sein und eine Frage geöffnet sein muss (`npm start` bzw. `start.bat`).
+Wenn der Server nicht erreichbar ist oder keine Frage offen ist, sage kurz Bescheid, dass ExamTrainer unter `http://127.0.0.1:4173/` gestartet sein und eine Frage geöffnet sein muss (`npm start`).
 
 ## 2. Bilder bei Hotspot / Drag&Drop / Reihenfolge auslesen
 

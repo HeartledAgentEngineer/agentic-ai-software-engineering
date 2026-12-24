@@ -76,6 +76,29 @@ export function selectWeaknessQuestions(allQuestions, questionHistory = {}, limi
 }
 
 /**
+ * Alle Fragen, die seit dem ältesten der letzten Durchläufe zuletzt falsch oder nur teilweise richtig waren.
+ * - Durchlauf: Prüfungssimulation oder Lernlauf ab MIN_FRAGEN_DURCHLAUF Fragen, keine Schwächen-Läufe.
+ * - Keine Obergrenze, neueste zuerst. Was danach richtig beantwortet wurde, fehlt.
+ */
+export const MIN_FRAGEN_DURCHLAUF = 20;
+export function selectWrongFromRecentRuns(allQuestions, profile, anzahlDurchlaeufe = 3) {
+  const history = profile?.questionHistory || {};
+  const zeiten = [...(profile?.simulationRuns || []), ...(profile?.learningRuns || [])]
+    .filter((r) => r?.abgeschlossenAm && r.modus !== "schwaechen" && (r.anzahlFragen || 0) >= MIN_FRAGEN_DURCHLAUF)
+    .map((r) => r.abgeschlossenAm)
+    .sort()
+    .slice(-anzahlDurchlaeufe);
+  if (zeiten.length === 0) return [];
+  const zeit = (q) => history[q.id]?.zuletztGeuebtAm || "";
+  return allQuestions
+    .filter((q) => {
+      const h = history[q.id];
+      return h && !h.gemeldetGesperrt && h.letzterStatus && h.letzterStatus !== "richtig" && zeit(q) >= zeiten[0];
+    })
+    .sort((a, b) => zeit(b).localeCompare(zeit(a)));
+}
+
+/**
  * Sortiert bzw. mischt einen Fragenpool nach gewählter Reihenfolge:
  * - "sammlung": Originalreihenfolge der Sammlung
  * - "zufall": Fisher-Yates-Zufallsmischung
@@ -103,8 +126,13 @@ export function orderQuestions(questions, orderMode = "sammlung", { questionHist
   return arr;
 }
 
+const istSerie = (q) => Boolean(q) && q.form === "serie" && !q.fallstudieId;
+/** Abschnitt, zu dem eine Frage gehört: Fallstudie, Ja/Nein-Fälle (#366) oder Einzelfragen. */
+const abschnittVon = (q) => (q?.fallstudieId ? `cs:${q.fallstudieId}` : istSerie(q) ? "serie" : "einzel");
+
 /**
  * Fasst die Fragen jeder Fallstudie zu einem zusammenhängenden Block zusammen (#403).
+ * Ja/Nein-Fälle folgen als eigener Block auf die Einzelfragen, je Fall direkt hintereinander (#366).
  * Eigenständige Fragen behalten ihre Reihenfolge; die Fallstudien folgen in der Reihenfolge
  * ihres ersten Vorkommens, innerhalb einer Fallstudie bleibt die Reihenfolge erhalten.
  * position: "ende" (Standard) = Fallstudien nach den eigenständigen Fragen, "anfang" = davor.
@@ -113,24 +141,30 @@ export function arrangeCaseStudyBlocks(questions, { position = "ende" } = {}) {
   const list = Array.isArray(questions) ? questions : [];
   const standalone = [];
   const groups = new Map();
+  const series = new Map();
   for (const q of list) {
     if (q && q.fallstudieId) {
       if (!groups.has(q.fallstudieId)) groups.set(q.fallstudieId, []);
       groups.get(q.fallstudieId).push(q);
+    } else if (istSerie(q)) {
+      const id = q.serieId || q.id;
+      if (!series.has(id)) series.set(id, []);
+      series.get(id).push(q);
     } else {
       standalone.push(q);
     }
   }
   const cases = [...groups.values()].flat();
-  return position === "anfang" ? [...cases, ...standalone] : [...standalone, ...cases];
+  const rest = [...standalone, ...[...series.values()].flat()];
+  return position === "anfang" ? [...cases, ...rest] : [...rest, ...cases];
 }
 
-/** true, wenn die Fragen einer Fallstudie nicht direkt hintereinander stehen. */
+/** true, wenn eine Fallstudie oder die Ja/Nein-Fälle nicht direkt hintereinander stehen. */
 export function hasScatteredCaseStudies(questions) {
   const seen = new Set();
   let prev = null;
   for (const q of Array.isArray(questions) ? questions : []) {
-    const id = q?.fallstudieId || null;
+    const id = q?.fallstudieId || istSerie(q) ? abschnittVon(q) : null;
     if (id && id !== prev) {
       if (seen.has(id)) return true;
       seen.add(id);
@@ -142,20 +176,22 @@ export function hasScatteredCaseStudies(questions) {
 
 /**
  * Zerlegt die Sitzung in Abschnitte wie im Testcenter: jede zusammenhängende Folge von
- * Fragen derselben Fallstudie bzw. von eigenständigen Fragen ist ein Abschnitt.
+ * Fragen derselben Fallstudie, von Ja/Nein-Fällen bzw. von eigenständigen Fragen ist ein Abschnitt.
  */
 export function getSections(session) {
   const sections = [];
   const qs = session?.questions || [];
   for (let i = 0; i < qs.length; i += 1) {
     const csId = qs[i]?.fallstudieId || null;
+    const art = abschnittVon(qs[i]);
     const last = sections[sections.length - 1];
-    if (last && last.fallstudieId === csId) {
+    if (last && last.art === art) {
       last.end = i + 1;
     } else {
       sections.push({
-        key: `${csId ? `cs:${csId}` : "einzel"}@${i}`,
-        typ: csId ? "fallstudie" : "einzel",
+        key: `${art}@${i}`,
+        art,
+        typ: csId ? "fallstudie" : art,
         fallstudieId: csId,
         start: i,
         end: i + 1
@@ -437,6 +473,7 @@ export function revealCurrentAnswer(session) {
 
 /**
  * Bestätigt eine Ja/Nein-Serienfrage und sperrt anschließend das Zurückgehen im Prüfungsmodus.
+ * Nach der letzten Serienfrage geht es ohne Überprüfungsseite in den nächsten Abschnitt (#366).
  */
 export function confirmSeriesAndAdvance(session) {
   if (session.finished) return session;
@@ -444,9 +481,13 @@ export function confirmSeriesAndAdvance(session) {
   if (!q || q.form !== "serie") return session;
 
   const nextLocked = { ...session.lockedSeriesIds, [q.id]: true };
-  // Am Abschnittsende nicht in den nächsten Abschnitt springen, sondern zur Abschnittsüberprüfung (#403)
-  if (usesSectionLocks(session) && getSectionInfo(session)?.istLetzteImAbschnitt) {
-    return { ...session, lockedSeriesIds: nextLocked, reviewMode: true };
+  if (usesSectionLocks(session)) {
+    const info = getSectionInfo(session);
+    if (info?.istLetzteImAbschnitt) {
+      // Serienfragen einer Fallstudie enden mit der Überprüfungsseite der Fallstudie (#403)
+      if (info.section.typ !== "serie") return { ...session, lockedSeriesIds: nextLocked, reviewMode: true };
+      return closeCurrentSection({ ...session, lockedSeriesIds: nextLocked }).session;
+    }
   }
   const nextIndex = Math.min(session.questions.length - 1, session.currentIndex + 1);
   return {

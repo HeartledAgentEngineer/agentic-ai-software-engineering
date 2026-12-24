@@ -135,7 +135,7 @@ Each pytest job also writes a job summary (every test with its result, skipped t
 | ShotReader | PowerShell self-test (`-Test`): speed rules, clipboard-format rule, image fingerprint, decision rules, 30-image memory, local OCR and speech | yes (Windows) | the OpenRouter speech call and the window are checked by hand |
 | Foundry demos (Azure speech servers) | 87 pytest tests; every network call except loopback is blocked | yes (Linux) | Azure, Entra and LLM calls are stand-ins; real credentials, provisioning and live provider behaviour are not verified |
 | Concertify | 369 passed, 2 skipped (pytest) + 15 passed (node:test UI) | yes (Linux) | external APIs are stubbed; `concertify.py` still holds 63 of 80 routes and 6 `global` statements |
-| ExamTrainer | 80 passed (`node:test`, unit + acceptance) | yes (Linux) | local desktop chat bridges are intentionally omitted from the showcase; the UI "Send to chat" button is local-only |
+| ExamTrainer | 136 passed (`node:test`, unit + acceptance) | yes (Linux) | local chat and read-aloud bridges are intentionally omitted from the showcase, so those buttons have no effect here |
 | Personal AI agent | 60 pytest tests | yes (Linux) | this is an excerpt; the full private suite is larger and not published |
 | Cross-model review | 99 pytest tests | yes (Linux) | CLI agents are replaced by stand-ins; real review runs are logged in protocols |
 | RAG knowledge base | 13 pytest tests (chunking + query path with fakes) | yes (Linux) | ingestion (`ingest.py`) and the real database are not tested; `test_embeddings.py` is a manual check against the live API |
