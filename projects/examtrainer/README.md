@@ -41,7 +41,7 @@ The live development copy in the [Lab](https://github.com/HeartledAgentEngineer/
 
 Read-aloud works the same way: the buttons and `src/server/readfree.mjs` are included, but the Python speech bridge to the separate readFREE project is omitted, so no audio is produced here.
 
-Voice input is optional. It stays off unless you set your own `OPENROUTER_API_KEY`, `GROQ_API_KEY` or `OPENAI_API_KEY`; with a key, the recording is sent to that provider for transcription.
+Voice input is optional. It stays off unless you set your own `OPENROUTER_API_KEY`, `GROQ_API_KEY` or `OPENAI_API_KEY` as an environment variable. The server also looks for these names in the Lab's `02_Softwareentwicklung_IT/typeFREE/.env`, a path that does not exist in this repository. With a key, the recording is sent to that provider for transcription.
 
 ## Structure
 
