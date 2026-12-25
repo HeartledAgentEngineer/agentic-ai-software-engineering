@@ -223,6 +223,22 @@ jobs:
         working-directory: projects/concertify
         run: node --test tests/*.test.cjs
 
+  examtrainer:
+    name: ExamTrainer · node:test
+    needs: secrets
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: projects/examtrainer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Tests · examtrainer (node:test)
+        run: npm test
+
   sonos-demo:
     name: Sonos simulation · tests, validator and browser QA
     needs: secrets
@@ -255,7 +271,7 @@ jobs:
     # succeeded; `skipped` counts as red, because a failed secret scan skips all other jobs.
     # The lint step "Aggregate check covers every job" fails when a job is missing from `needs`.
     name: ci ok
-    needs: [secrets, lint, python-tests, shotreader, c-university, javascript, sonos-demo]
+    needs: [secrets, lint, python-tests, shotreader, c-university, javascript, examtrainer, sonos-demo]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

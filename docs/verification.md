@@ -61,8 +61,9 @@ on 2026-11-19 for pull request #42, commit `16ecfee`, all jobs green.
 
 **Later suite updates (measured locally and verified in PR CI on 2026-12-16):**
 - `concertify`: `369 passed, 2 skipped` (`pytest -q tests`) plus `15 passed` UI logic tests (`node --test tests/*.test.cjs`, run in the `JavaScript syntax` CI job).
+- `examtrainer`: `136 passed` (`npm test` → `node --test tests/*.test.mjs tests/abnahme/*.test.mjs`, dedicated `ExamTrainer · node:test` CI job).
 - `personal-ai-agent`: `60 passed` (`pytest -q tests`, including `tests/test_auszug_grenze.py` from #79).
-- All 8 pytest suites above plus `secrets`, `lint`, `shotreader`, `c-university`, `javascript`, `sonos-demo`, and `ci-ok` make **15 CI jobs** in total.
+- All 8 pytest suites above plus `secrets`, `lint`, `shotreader`, `c-university`, `javascript`, `examtrainer`, `sonos-demo`, and `ci-ok` make **16 CI jobs** in total.
 
 Where coverage is low, the "Known gap" column in the [README](../README.md#quality-at-a-glance) says what is not
 tested. Adding coverage did not change which tests run: the same pull request first ran with the JUnit report only

@@ -43,6 +43,7 @@ Quick links: [Projects](#projects) · [Private Tools](tools/README.md) · [Sonos
 | [Private Tools](tools/README.md) · [Foundry demos](tools/foundry-demos/README.md) | Personal-purpose dictation, selected-text readback, and screenshot OCR/readback; separate runnable Azure Speech/Vision evaluation services are available | Windows, Python, PowerShell | Personal apps plus local evaluation demos; no enterprise deployment |
 | [Sonos Music Drop](projects/sonos-music-drop/README.md) | Local application concept with a deterministic browser simulation using sample data; it does not control Sonos or play audio | Python concept, HTML, CSS, JavaScript | Simulation only; the README gives the repository ZIP instructions and browser entry point |
 | [Concertify](projects/concertify/) | Web app that builds concert playlists from live setlists; migration from prototype to a 5-layer architecture in progress (17 of 80 routes moved) | Python, Flask, SQLite, Server-Sent Events, Spotify / Ticketmaster / Eventim APIs | Working prototype |
+| [ExamTrainer](projects/examtrainer/) | Standalone local certification trainer for AI-103 (extensible to AI-200 / AI-300) with learn mode, timed simulation, 8 question formats, and zero external npm dependencies | JavaScript (ES modules), HTML/CSS, Node.js (`node:test`) | In daily use |
 | [RAG knowledge base](projects/rag-knowledge-base/) | Semantic knowledge base with hybrid search (vector + full-text reciprocal rank fusion) | Python, FastAPI, PostgreSQL + pgvector, Mistral / Gemini | Working prototype |
 | [Document automation](projects/document-automation/) | Data-driven CV generator: JSON → validated, escaped HTML → A4 PDF, plus PDF merging | Node.js, Puppeteer, pdf-lib, node:test | Stable local tool |
 | [University foundations: mail-order company in C](projects/university-foundations/mail-order-c/) | My 2020 university lab code, unchanged — plus a 2026 review with compiler warnings and characterization tests | C (structs, pointers, linked lists, binary files), clang | Archive + review |
@@ -63,6 +64,7 @@ graph LR
     end
     subgraph Products["Own products"]
         C["Concertify"]
+        ET["ExamTrainer"]
         R["RAG knowledge base"]
         D["Document automation"]
         S["Squirrel game"]
@@ -133,6 +135,7 @@ Each pytest job also writes a job summary (every test with its result, skipped t
 | ShotReader | PowerShell self-test (`-Test`): speed rules, clipboard-format rule, image fingerprint, decision rules, 30-image memory, local OCR and speech | yes (Windows) | the OpenRouter speech call and the window are checked by hand |
 | Foundry demos (Azure speech servers) | 87 pytest tests; every network call except loopback is blocked | yes (Linux) | Azure, Entra and LLM calls are stand-ins; real credentials, provisioning and live provider behaviour are not verified |
 | Concertify | 369 passed, 2 skipped (pytest) + 15 passed (node:test UI) | yes (Linux) | external APIs are stubbed; `concertify.py` still holds 63 of 80 routes and 6 `global` statements |
+| ExamTrainer | 136 passed (`node:test`, unit + acceptance) | yes (Linux) | local chat and read-aloud bridges are intentionally omitted from the showcase, so those buttons have no effect here |
 | Personal AI agent | 60 pytest tests | yes (Linux) | this is an excerpt; the full private suite is larger and not published |
 | Cross-model review | 99 pytest tests | yes (Linux) | CLI agents are replaced by stand-ins; real review runs are logged in protocols |
 | RAG knowledge base | 13 pytest tests (chunking + query path with fakes) | yes (Linux) | ingestion (`ingest.py`) and the real database are not tested; `test_embeddings.py` is a manual check against the live API |

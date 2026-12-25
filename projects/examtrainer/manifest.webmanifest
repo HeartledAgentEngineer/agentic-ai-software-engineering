@@ -1,0 +1,30 @@
+{
+  "name": "ExamTrainer — AI-103 · AI-200 · AI-300",
+  "short_name": "ExamTrainer",
+  "description": "Lokaler Prüfungstrainer für Azure AI Zertifizierungen mit Lernmodus, Prüfungssimulation, Schwächen-Training und Trainer-Stufe.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#F4F5F7",
+  "theme_color": "#1E46B8",
+  "lang": "de",
+  "icons": [
+    {
+      "src": "./assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
