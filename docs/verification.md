@@ -60,7 +60,7 @@ on 2026-11-19 for pull request #42, commit `16ecfee`, all jobs green.
 | rag-knowledge-base | 13 passed | 17 % (112 of 676) | 15 % |
 
 **Later suite updates (measured locally and verified in PR CI on 2026-12-16):**
-- `orbitdesk` (2026-12-26, version 0.11.22 from the Lab, install line now also has `httpx`): 4,175 passed, 5 skipped. Three of the skipped tests check files that exist only in the Lab. Line coverage is 86.80 % (23,857 of 27,484 lines) and was 89 % of 10,319 lines before. The new code is less densely tested, above all the web server and the speech part. The floor was therefore **lowered from 88 % to 85 %**, by the rule above.
+- `orbitdesk` (2026-12-26, version 0.11.22 from the Lab, install line now also has `httpx`): 4,176 passed, 5 skipped. Three of the skipped tests check files that exist only in the Lab. Line coverage is 86.80 % (23,865 of 27,493 lines) and was 89 % of 10,319 lines before. The new code is less densely tested, above all the web server and the speech part. The floor was therefore **lowered from 88 % to 85 %**, by the rule above.
 - `concertify`: `369 passed, 2 skipped` (`pytest -q tests`) plus `15 passed` UI logic tests (`node --test tests/*.test.cjs`, run in the `JavaScript syntax` CI job).
 - `examtrainer`: `136 passed` (`npm test` → `node --test tests/*.test.mjs tests/abnahme/*.test.mjs`, dedicated `ExamTrainer · node:test` CI job).
 - `personal-ai-agent`: `60 passed` (`pytest -q tests`, including `tests/test_auszug_grenze.py` from #79).

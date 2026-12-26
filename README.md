@@ -133,7 +133,7 @@ Each pytest job also writes a job summary (every test with its result, skipped t
 
 | Project | Automated tests | Runs in CI | Known gap |
 |---|---|---|---|
-| OrbitDesk | 4,180 pytest tests (4,175 passed, 5 skipped on CI) | yes (Windows) | desktop windows, other vendors' agents and speech use stand-ins; the 3D page is checked by hand and in the recorded demo |
+| OrbitDesk | 4,181 pytest tests (4,176 passed, 5 skipped on CI) | yes (Windows) | desktop windows, other vendors' agents and speech use stand-ins; the 3D page is checked by hand and in the recorded demo |
 | typeFREE | 659 pytest tests (658 passed, 1 skipped on CI) | yes (Windows) | hotkeys and audio are mocked; real devices are tested by hand |
 | readFREE | 88 pytest tests | yes (Windows) | clipboard, hotkey API, player and speech client are fakes; a manual smoke test covers real windows and audio, the real key press and voice are tested by hand |
 | ShotReader | PowerShell self-test (`-Test`): speed rules, clipboard-format rule, image fingerprint, decision rules, 30-image memory, local OCR and speech | yes (Windows) | the OpenRouter speech call and the window are checked by hand |
