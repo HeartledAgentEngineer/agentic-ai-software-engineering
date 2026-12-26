@@ -66,7 +66,7 @@ That needs the signed-in GitHub command line (`gh`) and the agents you use. `mas
 
 ## Data and safety
 
-- The web server listens on `127.0.0.1` by default. It accepts a single private or VPN address, never a public one or `0.0.0.0`. Every data request needs a bearer token; host and origin are checked.
+- The web server listens on `127.0.0.1` by default. It accepts a single private or VPN address, never a public one or `0.0.0.0`. Every data request needs a bearer token. The host is checked on every request, the origin on every write.
 - State is stored per user in `%USERPROFILE%\.master-schalter` (the name of the first version).
 - It is **not an offline app**: it calls GitHub, the providers' usage endpoints and, for Orbi's free questions and speech, a language model provider with your own sign-in or key.
 - Topics marked as sensitive are kept out of the board and are not sent to Orbi's models.

@@ -140,6 +140,8 @@ def quota_cards() -> list[dict]:
 def build_server(folder: Path, port: int):
     data = folder / "data"
     data.mkdir()
+    for name in [n for n in os.environ if n.upper().startswith("GIT_")]:
+        del os.environ[name]                 # GIT_DIR and friends would point Git at a real repository
     os.environ.update(ORBITDESK_DATEN=str(data))
     demo = Demo(folder)
     os.environ["ORBITDESK_REPO"] = str(demo.repo)
@@ -169,30 +171,37 @@ def build_server(folder: Path, port: int):
         return {**result, "stand_alter_s": 0.0, "signal_abruf": ago(0), "signal_fehler": False, "chatstand": []}
 
     class DemoHandler(mobile_server._OrbitDeskHandler):
+        def _refused(self) -> bool:
+            """Same checks as the real server, for every demo route: host, bearer token, origin."""
+            if not self._host_erlaubt():
+                self._sende_json(HTTPStatus.FORBIDDEN, {"fehler": "Host nicht erlaubt."})
+            elif not self._bearer_ok():
+                self._sende_json(HTTPStatus.UNAUTHORIZED, {"fehler": "Nicht autorisiert."})
+            elif not self._origin_ok():
+                self._sende_json(HTTPStatus.FORBIDDEN, {"fehler": "Origin/Referer nicht erlaubt."})
+            else:
+                return False
+            return True
+
         def do_GET(self) -> None:  # noqa: N802
             path = self.path.split("?")[0]
-            if path == "/demo/next" and self._host_erlaubt():
-                if self._bearer_ok():
-                    self._sende_json(HTTPStatus.OK, {"stage": demo.next()})
-                else:
-                    self._sende_json(HTTPStatus.UNAUTHORIZED, {"fehler": "Nicht autorisiert."})
-            elif path in DEMO_ANSWERS:
-                if self._bearer_ok():
-                    self._sende_json(HTTPStatus.OK, DEMO_ANSWERS[path])
-                else:
-                    self._sende_json(HTTPStatus.UNAUTHORIZED, {"fehler": "Nicht autorisiert."})
-            elif path == "/api/aktivitaet":
-                if self._bearer_ok():
-                    self._sende_json(HTTPStatus.OK, {key: value for key, value in self.server.leitwartenstand().items() if key in SIGNALS})
-                else:
-                    self._sende_json(HTTPStatus.UNAUTHORIZED, {"fehler": "Nicht autorisiert."})
-            elif path in DEMO_ROUTES:
+            if path in DEMO_ROUTES:
                 super().do_GET()
-            else:
+            elif path not in DEMO_ANSWERS and path not in ("/demo/next", "/api/aktivitaet"):
                 self._sende_json(HTTPStatus.NOT_FOUND, {"fehler": "Not part of the demo."})
+            elif self._refused():
+                return
+            elif path == "/demo/next":
+                self._sende_json(HTTPStatus.OK, {"stage": demo.next()})
+            elif path == "/api/aktivitaet":
+                self._sende_json(HTTPStatus.OK, {key: value for key, value in self.server.leitwartenstand().items() if key in SIGNALS})
+            else:
+                self._sende_json(HTTPStatus.OK, DEMO_ANSWERS[path])
 
         def do_POST(self) -> None:  # noqa: N802
-            if self.path == "/api/board/neu" and self._host_erlaubt() and self._bearer_ok():
+            if self._refused():
+                return
+            if self.path == "/api/board/neu":
                 self._sende_json(HTTPStatus.OK, dict(self.server.leitwartenstand(), neu_gelesen=True))
                 return
             self._sende_json(HTTPStatus.FORBIDDEN, {"fehler": "Demo: read only."})
