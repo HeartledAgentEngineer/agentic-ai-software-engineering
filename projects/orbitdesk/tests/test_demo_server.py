@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 import threading
 import urllib.error
@@ -17,6 +18,8 @@ from orbitdesk import leitwarte_daten
 @pytest.fixture
 def fremdes_repo(tmp_path_factory, monkeypatch):
     """Ein Repository, auf das die Umgebung zeigt. Die Demo darf es nie anfassen."""
+    for name in [n for n in os.environ if n.upper().startswith("GIT_")]:
+        monkeypatch.delenv(name)       # schon das Anlegen darf keiner geerbten Umgebung folgen
     ordner = tmp_path_factory.mktemp("echt")
     subprocess.run(["git", "init", "-q", str(ordner)], check=True)
     monkeypatch.setenv("GIT_DIR", str(ordner / ".git"))
