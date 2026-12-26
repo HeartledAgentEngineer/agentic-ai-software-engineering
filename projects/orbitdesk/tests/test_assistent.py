@@ -12,9 +12,9 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from master_schalter import assistent, besitz, codex_senden, modi, paare, postfach, protokoll, zustand
-from master_schalter import assistent_vorgaenge as av
-from master_schalter.assistent import ChatRef
+from orbitdesk import assistent, besitz, codex_senden, modi, paare, postfach, protokoll, zustand
+from orbitdesk import assistent_vorgaenge as av
+from orbitdesk.assistent import ChatRef
 
 THEMA = "engineering"
 K_ALT = "GEHEIM-ALT-4711"
@@ -46,7 +46,7 @@ class Attrappe:
 @pytest.fixture(autouse=True)
 def _codex_attrappe(tmp_path, monkeypatch):
     """`programm()` findet nur diese Attrappe; ein echtes `codex.exe` wird nie gesucht oder gestartet."""
-    monkeypatch.setenv("MASTER_SCHALTER_CODEX", str(tmp_path / "codex-attrappe.exe"))
+    monkeypatch.setenv("ORBITDESK_CODEX", str(tmp_path / "codex-attrappe.exe"))
 
 
 def _uebergeben(umgebung, ziel, von=None, nach=None, transport=None, **extra):
@@ -80,8 +80,9 @@ def test_gluecksfall_codex_zu_claude(umgebung):
 
     assert v.phase == "abgabe_angefragt" and v.von == "codex" and v.vorzustand_marke == CODEX_MARKE
     assert len(t.aufrufe) == 1
-    programm, queue, thread_arg, kennung, nachricht_arg, text = t.aufrufe[0]
+    programm, queue, thread_arg, kennung, nachricht_arg, text, resume_arg = t.aufrufe[0]
     assert (queue, thread_arg, kennung, nachricht_arg) == ("queue", "--thread", K_ALT, "--message")
+    assert resume_arg == "--resume"     # #229 K0: jede Codex-Zustellung setzt den Thread fort
     assert text == postfach.text("abgabe_auftrag", THEMA, paare.laufend_bilden(THEMA), v.id)
     assert umgebung.marke() == CODEX_MARKE                       # während der Abgabe gehört die Marke dem alten Master
 
@@ -422,8 +423,9 @@ def test_codex_neu_transport_einordnung(umgebung, wirkung, erwartung):
 
 
 def test_fehlendes_programm_ist_nachweislich_nicht_gestartet(umgebung, tmp_path, monkeypatch):
-    monkeypatch.delenv("MASTER_SCHALTER_CODEX")
+    monkeypatch.delenv("ORBITDESK_CODEX")
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "leer"))
+    monkeypatch.setattr("shutil.which", lambda *a, **k: None)      # sonst zählt unter Linux ein Codex im Suchpfad
     t = Attrappe()
 
     abgabe = _uebergeben(umgebung, "claude", ChatRef("codex", K_ALT), ChatRef("claude", K_NEU), t)
@@ -432,8 +434,9 @@ def test_fehlendes_programm_ist_nachweislich_nicht_gestartet(umgebung, tmp_path,
 
 
 def test_fehlendes_programm_bei_neu_ist_fehler(umgebung, tmp_path, monkeypatch):
-    monkeypatch.delenv("MASTER_SCHALTER_CODEX")
+    monkeypatch.delenv("ORBITDESK_CODEX")
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "leer"))
+    monkeypatch.setattr("shutil.which", lambda *a, **k: None)      # sonst zählt unter Linux ein Codex im Suchpfad
     t = Attrappe()
 
     v = _uebergeben(umgebung, "codex", None, ChatRef("codex", K_NEU), t)
@@ -738,7 +741,7 @@ def test_protokoll_verworfen_nennt_den_grund(umgebung):
 
 # --- Keine Ausnahmetexte in Protokoll und Vorgangsdatei -------------------------------------------
 
-PFADTEXT = "C:/Users/GEHEIM-PFAD-4711/geheim.master"
+PFADTEXT = "C:/Users/<user>/geheim.master"  # pii-schranke: erlaubt
 
 
 def test_modusfehler_mit_pfadtext_landet_weder_im_protokoll_noch_in_assistent_json(umgebung, monkeypatch):
@@ -929,7 +932,7 @@ def test_veraltete_zustellung_nach_ueberholendem_wechsel_sendet_nicht(umgebung):
 # --- R1-Nachbesserung: keine Pfade in Fehlermeldungen --------------------------------------------------
 
 def test_oserror_mit_pfad_beim_lesen_der_besitzdatei_taucht_nirgends_auf(umgebung, capsys, tmp_path):
-    from master_schalter import cli
+    from orbitdesk import cli
 
     umgebung.master_datei().parent.mkdir(parents=True, exist_ok=True)
     umgebung.master_datei().mkdir()                               # Lesen schlägt mit OSError samt Pfad fehl
@@ -1060,7 +1063,7 @@ def test_info_text_verweist_auf_besitzmarke_und_profil(umgebung):
 
 
 def test_oserror_aus_abgabe_ergebnis_wird_bereinigt_phase_bleibt_abgabe_sende(umgebung, monkeypatch, capsys):
-    from master_schalter import cli
+    from orbitdesk import cli
 
     umgebung.marke_setzen(CODEX_MARKE)
     t = Attrappe()
@@ -1088,7 +1091,7 @@ def test_oserror_aus_abgabe_ergebnis_wird_bereinigt_phase_bleibt_abgabe_sende(um
 
 
 def test_cli_gibt_bei_oserror_nach_dem_anlegen_keinen_pfad_aus(umgebung, monkeypatch, capsys):
-    from master_schalter import cli
+    from orbitdesk import cli
 
     monkeypatch.setattr(codex_senden, "_transport", Attrappe())
 
@@ -1116,7 +1119,7 @@ def test_beliebige_ausnahme_in_fortsetzen_wird_zum_bereinigten_assistentfehler(u
     assert str(fehler.value) == "Vorgang gerade nicht bearbeitbar (ValueError)"
 
 
-@pytest.mark.parametrize("text", [r"Repository-Wurzel fehlt: C:\Users\geheim\repo",
+@pytest.mark.parametrize("text", [r"Repository-Wurzel fehlt: C:\Users\<user>\repo",  # pii-schranke: erlaubt
                                   "Wurzel /home/geheim/repo fehlt", "Repository-Wurzel fehlt: PRIVAT_geheim_4711"])
 def test_fremder_text_wird_nie_uebernommen(text):
     meldung = str(assistent._assistentfehler(modi.ModusFehler(text)))
@@ -1125,9 +1128,9 @@ def test_fremder_text_wird_nie_uebernommen(text):
 
 
 def test_uebergeben_nennt_einen_relativen_repo_ordner_nicht(umgebung, monkeypatch):
-    # R3/R4: `MASTER_SCHALTER_REPO` zeigt auf einen fehlenden relativen Ordner; `uebergabe.repo_wurzel`
+    # R3/R4: `ORBITDESK_REPO` zeigt auf einen fehlenden relativen Ordner; `uebergabe.repo_wurzel`
     # zitiert ihn im Fehlertext, `modi._paar_pruefen` reicht ihn weiter.
-    monkeypatch.setenv("MASTER_SCHALTER_REPO", "PRIVAT_geheim_4711")
+    monkeypatch.setenv("ORBITDESK_REPO", "PRIVAT_geheim_4711")
     with pytest.raises(assistent.AssistentFehler) as info:
         assistent.uebergeben(THEMA, "codex")
     assert "PRIVAT_geheim_4711" not in str(info.value)
@@ -1137,3 +1140,279 @@ def test_uebergeben_nennt_einen_relativen_repo_ordner_nicht(umgebung, monkeypatc
 def test_uebergeben_meldet_unbekanntes_thema_mit_eigenem_text(umgebung):
     with pytest.raises(assistent.AssistentFehler, match=r"^Thema unbekannt \(kein vorhandenes Paar\): gibtsnicht$"):
         assistent.uebergeben("gibtsnicht", "codex", repo=umgebung.repo)
+
+
+
+
+def test_thema_vollstaendig_loeschen_zyklus(umgebung, monkeypatch):
+
+    from orbitdesk import paare, modi, ziele
+
+    
+
+    # 1. Unbekanntes Thema
+
+    ok, msg = assistent.thema_vollstaendig_loeschen("unbekannt-4711", repo=umgebung.repo)
+
+    assert not ok
+
+    assert "war nicht vorhanden" in msg
+
+
+
+    # 2. Ungültiges Thema
+
+    ok_inv, msg_inv = assistent.thema_vollstaendig_loeschen("ungueltig/pfad", repo=umgebung.repo)
+
+    assert not ok_inv
+
+
+
+    # 3. Vorhandenes Thema anlegen
+
+    test_th = "thema-voll-loeschen-test"
+
+    paare.setzen(test_th, "016bccde-1234-7000-8000-000000000001", paare.laufend_bilden(test_th))
+
+    modi.master_setzen(test_th, "agy", repo=umgebung.repo)
+
+    ziel_pfad = ziele.ziel_pfad(test_th)
+
+    ziel_pfad.parent.mkdir(parents=True, exist_ok=True)
+
+    ziel_pfad.write_text("{}", encoding="utf-8")
+
+    assert ziel_pfad.is_file()
+
+
+
+    # 4. Fehler beim Goal-Löschen abfangen
+
+    with monkeypatch.context() as m:
+
+        m.setattr(ziele, "goal_loeschen", lambda th, basis=None: False)
+
+        ok_fail, msg_fail = assistent.thema_vollstaendig_loeschen(test_th, repo=umgebung.repo)
+
+        assert not ok_fail
+
+        assert "Dateifehler" in msg_fail
+
+
+
+    # 5. Erfolgreiches vollständiges Löschen
+
+    ok_del, msg_del = assistent.thema_vollstaendig_loeschen(test_th, repo=umgebung.repo)
+
+    assert ok_del
+
+    assert "vollständig gelöscht" in msg_del
+
+    assert not ziel_pfad.is_file()
+
+    assert test_th not in [p.thema for p in paare.lesen()]
+
+
+def test_thema_umbenennen_vollstaendig(umgebung):
+    from orbitdesk import (
+        alle,
+        arbeitsweise,
+        assistent_vorgaenge,
+        auftraege,
+        automatik,
+        chat_zuordnung,
+        kosten_budget,
+        limit_waechter,
+        matrix_konfiguration,
+        modi,
+        paare,
+        postfach,
+        protokoll,
+        pruefer_wahl,
+        signale,
+        vorgaenge,
+        wartet,
+        ziele,
+    )
+
+    # 1. Validierungsprüfungen
+    ok, msg = assistent.thema_umbenennen("ungueltig/name", "ziel", repo=umgebung.repo)
+    assert not ok
+    ok, msg = assistent.thema_umbenennen("thema-x", "thema-x", repo=umgebung.repo)
+    assert not ok
+    assert "identisch" in msg
+    ok, msg = assistent.thema_umbenennen("nicht-da", "ziel", repo=umgebung.repo)
+    assert not ok
+
+    # 2. Setup aller 16 Bereiche für alt
+    alt = "thema-original"
+    neu = "thema-ziel"
+    thread_id = "00000000-0000-4000-8000-0000000000b2"
+    paare.setzen(alt, thread_id, paare.laufend_bilden(alt), aktiv=True)
+    modi.master_setzen(alt, "codex", repo=umgebung.repo)
+
+    # 3. ziele
+    ziele.goal_anlegen_oder_aktualisieren(alt, titel="Original", zieltext="Test Goal")
+
+    # 4. projekte.json & 5. zuordnung.json
+    p_datei = chat_zuordnung.projekte_datei()
+    signale._atomar_schreiben(p_datei, json.dumps([{"thema": alt, "titel": "Original"}]))
+    z_datei = chat_zuordnung.zuordnung_datei()
+    signale._atomar_schreiben(z_datei, json.dumps({"chat-1": alt}))
+
+    # 6. arbeitsweise.json & 7. pruefer.json
+    a_datei = arbeitsweise.datei()
+    signale._atomar_schreiben(a_datei, json.dumps({"themen": {alt: "vibe"}}))
+    pr_datei = pruefer_wahl.datei()
+    signale._atomar_schreiben(pr_datei, json.dumps({"themen": {alt: "claude"}}))
+
+    # 8. wartet
+    wartet_pfad = wartet.datei(alt)
+    wartet_pfad.parent.mkdir(parents=True, exist_ok=True)
+    wartet_pfad.write_text("{}", encoding="utf-8")
+
+    # 9. kosten & historie
+    k_pfad = kosten_budget.kosten_datei(alt)
+    k_pfad.parent.mkdir(parents=True, exist_ok=True)
+    k_pfad.write_text("{}", encoding="utf-8")
+    h_pfad = kosten_budget.kosten_ordner() / f"{alt}_historie.jsonl"
+    h_pfad.write_text("{}\n", encoding="utf-8")
+
+    # 10. matrix-konfiguration.json & 11. alle-vorher.json
+    mk_pfad = matrix_konfiguration.matrix_datei()
+    signale._atomar_schreiben(mk_pfad, json.dumps({"themen": {alt: {"master": "claude"}}}))
+    al_pfad = alle.merkdatei()
+    signale._atomar_schreiben(al_pfad, json.dumps({"themen": {alt: {"master": "claude"}}}))
+
+    # 12. auftraege/ & 13. postfach/
+    auf_ordner = signale.daten_ordner() / "auftraege"
+    auf_ordner.mkdir(parents=True, exist_ok=True)
+    (auf_ordner / "auftrag_1.json").write_text(json.dumps({"thema": alt, "titel": "Task"}), encoding="utf-8")
+
+    pf_ordner = signale.daten_ordner() / "postfach" / "inbox"
+    pf_ordner.mkdir(parents=True, exist_ok=True)
+    (pf_ordner / "msg_1.json").write_text(json.dumps({"thema": alt, "laufend": paare.laufend_bilden(alt)}), encoding="utf-8")
+
+    # 14. wartende_tasks.json
+    limit_waechter.wartende_tasks_schreiben([{"thema": alt, "task_id": "t1"}])
+
+    # 15. vorgaenge.json, assistent.json, automatik_ausgeloest.json
+    vg_datei = vorgaenge.datei()
+    signale._atomar_schreiben(vg_datei, json.dumps([{"thema": alt, "id": "v1"}]))
+    as_datei = assistent_vorgaenge.datei()
+    signale._atomar_schreiben(as_datei, json.dumps([{"thema": alt, "id": "v2"}]))
+    auto_datei = automatik.ausgeloest_datei()
+    signale._atomar_schreiben(auto_datei, json.dumps({f"{alt}@2026-11-08": "done"}))
+
+    # 16. .hermes/uebergabe/laufend/
+    ueb_dir = umgebung.repo / ".hermes" / "uebergabe" / "laufend"
+    ueb_dir.mkdir(parents=True, exist_ok=True)
+    alt_md = ueb_dir / f"{alt}.md"
+    alt_mst = ueb_dir / f"{alt}.master"
+    alt_md.write_text("# Uebergabe", encoding="utf-8")
+    alt_mst.write_text("claude", encoding="utf-8")
+
+    # Umbenennung ausführen
+    ok_ren, msg_ren = assistent.thema_umbenennen(alt, neu, repo=umgebung.repo)
+    assert ok_ren, msg_ren
+    assert "erfolgreich" in msg_ren
+
+    # Prüfung aller 16 Bereiche
+    paare_akt = {p.thema: p for p in paare.lesen()}
+    assert alt not in paare_akt
+    assert neu in paare_akt
+    assert paare_akt[neu].laufend == paare.laufend_bilden(neu)
+
+    assert modi.profil(neu).master == "codex"
+
+    assert not ziele.ziel_pfad(alt).exists()
+    assert ziele.ziel_pfad(neu).is_file()
+    assert ziele.goal_lesen(neu).thema == neu
+
+    p_inhalt = json.loads(p_datei.read_text(encoding="utf-8"))
+    assert p_inhalt[0]["thema"] == neu
+
+    z_inhalt = json.loads(z_datei.read_text(encoding="utf-8"))
+    assert z_inhalt["chat-1"] == neu
+
+    a_inhalt = json.loads(a_datei.read_text(encoding="utf-8"))
+    assert alt not in a_inhalt["themen"]
+    assert neu in a_inhalt["themen"]
+
+    pr_inhalt = json.loads(pr_datei.read_text(encoding="utf-8"))
+    assert alt not in pr_inhalt["themen"]
+    assert neu in pr_inhalt["themen"]
+
+    assert not wartet.datei(alt).exists()
+    assert wartet.datei(neu).is_file()
+
+    assert not kosten_budget.kosten_datei(alt).exists()
+    assert kosten_budget.kosten_datei(neu).is_file()
+    assert not (kosten_budget.kosten_ordner() / f"{alt}_historie.jsonl").exists()
+    assert (kosten_budget.kosten_ordner() / f"{neu}_historie.jsonl").is_file()
+
+    mk_inhalt = json.loads(mk_pfad.read_text(encoding="utf-8"))
+    assert alt not in mk_inhalt["themen"]
+    assert neu in mk_inhalt["themen"]
+
+    al_inhalt = json.loads(al_pfad.read_text(encoding="utf-8"))
+    assert alt not in al_inhalt["themen"]
+    assert neu in al_inhalt["themen"]
+
+    auf_inhalt = json.loads((auf_ordner / "auftrag_1.json").read_text(encoding="utf-8"))
+    assert auf_inhalt["thema"] == neu
+
+    pf_inhalt = json.loads((pf_ordner / "msg_1.json").read_text(encoding="utf-8"))
+    assert pf_inhalt["thema"] == neu
+    assert pf_inhalt["laufend"] == paare.laufend_bilden(neu)
+
+    tasks_neu = limit_waechter.wartende_tasks_lesen()
+    assert tasks_neu[0]["thema"] == neu
+
+    vg_inhalt = json.loads(vg_datei.read_text(encoding="utf-8"))
+    assert vg_inhalt[0]["thema"] == neu
+
+    as_inhalt = json.loads(as_datei.read_text(encoding="utf-8"))
+    assert as_inhalt[0]["thema"] == neu
+
+    auto_inhalt = json.loads(auto_datei.read_text(encoding="utf-8"))
+    assert f"{neu}@2026-11-08" in auto_inhalt
+
+    assert not alt_md.exists()
+    assert (ueb_dir / f"{neu}.md").is_file()
+    assert not alt_mst.exists()
+    assert (ueb_dir / f"{neu}.master").is_file()
+
+    # Protokoll-Eintrag prüfen
+    prot = protokoll.lesen()
+    assert any(e.get("entscheidung") == "thema_umbenannt" and e.get("thema") == neu for e in prot)
+
+
+
+
+def test_einwand_d_transportdauer_verschiebt_abschlusszeit_auf_das_transportende(umgebung):
+    """Ein simuliert 10 Minuten langer Transport: `Vorgang.zeit` (Grundlage der Abkühlzeit) = Transportende."""
+    start = datetime(2026, 11, 29, 13, 0, tzinfo=timezone.utc)
+    uhr_stand = {"jetzt": start}
+
+    def langsam(_liste):
+        uhr_stand["jetzt"] = start + timedelta(minutes=10)   # der Versand dauert 10 Minuten
+
+    t = Attrappe(vorher=langsam)
+    v = assistent.uebergeben(THEMA, "codex", nach_chat=ChatRef("codex", K_NEU), repo=umgebung.repo,
+                             jetzt=start, transport=t, uhr=lambda: uhr_stand["jetzt"])
+    assert v.phase == "gesendet"
+    assert v.zeit == (start + timedelta(minutes=10)).isoformat()
+    assert av.finden(v.id).zeit == (start + timedelta(minutes=10)).isoformat()
+
+
+def test_einwand_d_ohne_eingespeistes_jetzt_gilt_die_echte_uhr_nach_dem_transport(umgebung, monkeypatch):
+    echte = {"jetzt": datetime(2030, 1, 1, 12, 0, tzinfo=timezone.utc)}
+    monkeypatch.setattr(assistent, "_echte_uhr", lambda: echte["jetzt"])
+
+    def langsam(_liste):
+        echte["jetzt"] += timedelta(minutes=10)
+
+    t = Attrappe(vorher=langsam)
+    v = assistent.uebergeben(THEMA, "codex", nach_chat=ChatRef("codex", K_NEU), repo=umgebung.repo, transport=t)
+    assert v.zeit == datetime(2030, 1, 1, 12, 10, tzinfo=timezone.utc).isoformat()

@@ -1,43 +1,91 @@
 # OrbitDesk
 
-OrbitDesk is a Windows tray application whose best-established role is showing Claude Code and Codex quota and limit status. Per-topic role profiles and handover workflows are present in the code, but remain experimental; they are not a production-proven agent orchestration service.
+A local control room for software work with several AI coding agents. It shows on one screen which agent works on which
+task, what the GitHub checks say, which branch may be merged next, and how much quota Claude Code, Codex and Antigravity
+have left. I use it every day to run my own projects.
 
-![OrbitDesk overview: quota panels for Claude, Codex and Gemini; a click on Aktualisieren refreshes the Codex reading from 18:41 to 18:45](docs/demo.gif)
+![OrbitDesk: the task "Weather v2.1: Rain alert" starts as a card, flies as a shuttle while an agent works, waits for its checks and lands after the merge](docs/demo.gif)
 
-**What you see:** the top of the overview window with the quota panels, then a click on *Aktualisieren*: the Codex
-reading changes from "gemessen 18:41" to "gemessen 18:45". The tray icon and the per-topic profile table below the
-panels are not shown. Recorded on my desktop on 17 Nov 2026 with my daily version 0.7.12, which also shows the
-Antigravity/Gemini quota; the code in this folder is the published 0.5.1 snapshot with the Claude and Codex panels.
+**What you see:** one task from plan to merge, with invented projects. The card *#12 Weather v2.1: Rain alert* waits on
+the left. When work starts, a shuttle takes off. It moves on when the pull request is open and its checks run, reports
+that it is ready once they are green, and lands on the right after the merge. The recording uses the real page and
+the real board logic on a temporary Git repository; issues, pull requests, agent activity and quota are made up
+([`scripts/demo_server.py`](scripts/demo_server.py)). The interface is in German, the language I work in.
 
-## What is available
+**Stack:** Python 3.12 · standard-library HTTP server · SQLite · plain JavaScript + [three.js](https://threejs.org) · tkinter / pystray · pytest
 
-- **Quota and limit display — used day to day.** The tray and overview show measured Claude Code and Codex usage windows, reset information, and unknown or stale readings. The warning threshold is configurable. Claude refresh calls its OAuth usage endpoint; Codex status is read from local session data and can be actively refreshed through the Codex app server. A local interface does not mean offline operation.
-- **Per-topic profiles — implemented, experimental.** A profile can store the expected master, worker provider, and model. These are routing preferences: saving a profile does not start a session or launch a worker process.
-- **Handover workflow — implemented, experimental.** The code can create a technical handover package and process a target acknowledgement under local topic locks. The package contains technical metadata rather than project file contents. End-to-end operation across different agent products has not been established as a production service.
-- **Automatic quota switch — optional, experimental.** The code contains a guarded Claude-to-Codex path. It is disabled by default and depends on fresh, valid measurements, configured topic pairs, ownership state, and acknowledgement handling.
+## The workflow behind it
 
-## Scope and limits
+Every change takes the same way, no matter which agent does the work:
 
-OrbitDesk is a single-user Windows desktop application with state under `%USERPROFILE%/.master-schalter`. It is not a hosted team service and does not provide organization-wide SSO, multi-tenant authorization, central monitoring, or cost allocation. Local profiles and file locks do not replace company identity or access controls.
+```mermaid
+flowchart LR
+    I["Issue<br/>one checkable change"] --> W["Worktree + branch<br/>one per project"]
+    W --> A["Agent works<br/>Claude Code · Codex<br/>Antigravity · Hermes"]
+    A --> P["Pull request<br/>checks on GitHub"]
+    P -->|red| A
+    P -->|green| R["Review by another<br/>model family<br/>(depends on risk)"]
+    R --> L["Landing order<br/>one at a time"]
+    L --> M["Merged into main"]
+```
 
-The app uses provider sign-in data already available to the user; it does not include a corporate secrets manager. Claude quota refresh sends an authenticated request to the Claude usage endpoint, so the app is not an offline monitor. Do not put credentials in the repository or in handover notes.
+| Step | On screen | What OrbitDesk does |
+|---|---|---|
+| Issue | Card on the left, grouped by project | Shows title, short summary and order. *Starten* prepares the job; nothing starts before I confirm |
+| Agent works | Shuttle in flight, coloured by agent | Reads Git and local session data: branch, unsaved files, unpushed commits, current activity |
+| Pull request | Shuttle in the second zone | Shows running, green or red checks, conflicts and a missing `main` |
+| Ready to land | Place in the landing order | Can wake the project's agent chat once per state: checks green, checks red, or `main` missing |
+| Merged | Card on the right | Shows what arrived. OrbitDesk itself never merges; the project's agent chat does, under the repository's rules |
 
-## Install and run
+The rules live outside the app, in [`AGENTS.md`](../../agent-setup/AGENTS.md) and in branch protection. OrbitDesk makes them
+visible, it does not replace them.
 
-Requires Windows and Python 3.12 or newer. From this directory:
+## What it can do
+
+- **Board.** Issues, worktrees, branches, pull requests and merges of one repository in one 3D view, served to the browser from this PC.
+- **Quota.** Measured usage windows and reset times for Claude Code, Codex and Antigravity, plus estimated Hermes API cost. Stale or missing readings are shown as such.
+- **Orbi, the assistant.** Answers questions such as "Who may land?" or "How far is project X?" directly from the board data, without a model. Other questions go to a language model. Changes are first shown as a plan and run only after "yes".
+- **Handover between agents.** Per-topic profiles, ownership markers and a handover with acknowledgement. Automatic switching at a quota limit exists and is **off by default**.
+- **Access from other tools.** An MCP server (Model Context Protocol) offers status, board and goals to agents, and a touch page works on a tablet in my private network.
+
+## Try it without any account
+
+Requires Git and Python 3.12 or newer, developed and tested on Windows. From this directory:
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[leiste,dev]"
-.\.venv\Scripts\pythonw.exe -m master_schalter.leiste
+.\.venv\Scripts\python.exe scripts\demo_server.py
 ```
 
-The command-line entry points include `masterwechsel status` and `masterwechsel profil <topic> --json`. Profile selection reports stored configuration; it does not start an agent session.
+Open the printed address and paste the printed token. The demo reads no chat, sign-in or quota of your PC, calls no
+network service and refuses every change to the board. `GET /demo/next` with the same token moves the example task one step on.
+
+To use it for real, run `.\.venv\Scripts\orbitdesk-gui.exe` for the control room or `.\.venv\Scripts\orbitdesk-leiste-gui.exe` for the tray icon.
+That needs the signed-in GitHub command line (`gh`) and the agents you use. `masterwechsel status` prints the state as text.
+
+## Data and safety
+
+- The web server listens on `127.0.0.1` by default. It accepts a single private or VPN address, never a public one or `0.0.0.0`. Every data request needs a bearer token; host and origin are checked.
+- State is stored per user in `%USERPROFILE%\.master-schalter` (the name of the first version).
+- It is **not an offline app**: it calls GitHub, the providers' usage endpoints and, for Orbi's free questions and speech, a language model provider with your own sign-in or key.
+- Topics marked as sensitive are kept out of the board and are not sent to Orbi's models.
+
+## Limits
+
+- Built for one person on one Windows PC. No team accounts, single sign-on, central monitoring or cost allocation.
+- It follows my conventions: branch names end with the issue number, one standing worktree per project, German labels.
+- Starting and waking agents depends on the desktop apps and command lines of other vendors and can break when they change. Tests replace them with stand-ins.
+- This folder is a curated copy of version 0.11.22 from the [Lab](https://github.com/HeartledAgentEngineer/agentic-ai-engineering-lab). Code comments, changelog and tests are in German; `Robin` stands in for my name.
 
 ## Verification
 
-The public repository CI configures an OrbitDesk Windows test job. It installs the package with its UI and development extras and runs `python -m pytest -q`; the repository-wide workflow also has Gitleaks and Ruff jobs. This is automated verification of the code, not proof of a production multi-agent deployment. See the [public CI workflow](../../.github/workflows/ci.yml).
+```powershell
+.\.venv\Scripts\python.exe -m pip install httpx
+.\.venv\Scripts\python.exe -m pytest -q
+```
 
-For the distinction between the personal desktop application, current checks, and an enterprise design proposal, see the [enterprise rollout guide](../../docs/enterprise-rollout.md).
+The same suite runs on Windows in the [public CI](../../.github/workflows/ci.yml); see [how to read a run](../../docs/verification.md).
+For what a company-wide setup would still need, see the [enterprise rollout guide](../../docs/enterprise-rollout.md).
 
-The package metadata ([`pyproject.toml`](pyproject.toml)) currently identifies version 0.5.1 and package name `master-schalter`; the Python modules and command names retain that name.
+← [Back to overview](../../README.md)

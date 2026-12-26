@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from master_schalter import automatik, besitz, cli, modi, paare, uebergabe, vorgaenge, wechsel, zustand
+from orbitdesk import automatik, besitz, cli, modi, paare, uebergabe, vorgaenge, wechsel, zustand
 
 JETZT = datetime(2026, 10, 14, 21, 50, 7, tzinfo=timezone.utc)
 
@@ -14,9 +14,9 @@ JETZT = datetime(2026, 10, 14, 21, 50, 7, tzinfo=timezone.utc)
 def umgebung(tmp_path, monkeypatch):
     repo = tmp_path / "repo"
     (repo / ".git").mkdir(parents=True)
-    monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(tmp_path / "daten"))
-    monkeypatch.setenv("MASTER_SCHALTER_CODEX_SESSIONS", str(tmp_path / "codex"))
-    monkeypatch.setenv("MASTER_SCHALTER_REPO", str(repo))
+    monkeypatch.setenv("ORBITDESK_DATEN", str(tmp_path / "daten"))
+    monkeypatch.setenv("ORBITDESK_CODEX_SESSIONS", str(tmp_path / "codex"))
+    monkeypatch.setenv("ORBITDESK_REPO", str(repo))
     monkeypatch.setattr(uebergabe, "_git", lambda r, args: "abc1234 feat: x\n" if args[0] == "log" else " M a.py\n")
     return repo
 
@@ -92,7 +92,7 @@ def test_paketfehler_laesst_zustand_unveraendert(umgebung, monkeypatch):
 
 def test_ohne_repo_wurzel_kein_wechsel(umgebung, monkeypatch):
     zustand.aendern(lambda z: replace(z, master="claude"))
-    monkeypatch.delenv("MASTER_SCHALTER_REPO")
+    monkeypatch.delenv("ORBITDESK_REPO")
     monkeypatch.setattr(uebergabe, "_hat_git", lambda ordner: False)
     erg = wechsel.wechseln("codex", jetzt=JETZT)
     assert erg.art == "fehler" and "Repo nicht gefunden" in erg.meldung
@@ -106,16 +106,16 @@ def test_unbekannter_master_wird_abgelehnt(umgebung):
 
 # --- Themensperre und Entwertung (v0.3.0) -------------------------------------
 
-THREAD = "01a12557-3bb3-7171-a021-53e6ac879534"
+THREAD = "016bccde-1234-7000-8000-000000000001"
 
 
 def _paar_setzen(thema="engineering", aktiv=True):
-    from master_schalter import paare
+    from orbitdesk import paare
     paare.setzen(thema, THREAD, paare.laufend_bilden(thema), aktiv=aktiv)
 
 
 def test_rueckwechsel_wartet_hoechstens_und_meldet_die_sperre(umgebung):
-    from master_schalter import paare
+    from orbitdesk import paare
     _paar_setzen()
     zustand.aendern(lambda z: replace(z, master="codex"))
 
@@ -136,7 +136,7 @@ def test_rueckwechsel_ohne_paare_laesst_sich_nicht_aufhalten(umgebung):
 
 
 def test_rueckwechsel_entwertet_offene_vorgaenge(umgebung):
-    from master_schalter import besitz, paare, vorgaenge
+    from orbitdesk import besitz, paare, vorgaenge
     _paar_setzen()
     zustand.aendern(lambda z: replace(z, master="codex"))
     kennung = "engineering@4102444800"
@@ -231,7 +231,7 @@ def test_gespeicherter_hermesmodus_ohne_paar_bleibt_beim_rueckwechsel_geschuetzt
 
 
 def test_wechsel_zu_codex_entwertet_nichts(umgebung):
-    from master_schalter import paare, vorgaenge
+    from orbitdesk import paare, vorgaenge
     _paar_setzen()
     kennung = "engineering@4102444800"
     vorgaenge.aendern(lambda alt: [*alt, vorgaenge.Vorgang(kennung, "engineering", "lauf-1",
@@ -243,7 +243,7 @@ def test_wechsel_zu_codex_entwertet_nichts(umgebung):
 
 def test_rueckwechsel_gibt_auch_einen_bestaetigten_besitz_zurueck(umgebung):
     """Sonst bliebe das Thema für die Automatik dauerhaft „von Codex übernommen"."""
-    from master_schalter import besitz, paare, vorgaenge
+    from orbitdesk import besitz, paare, vorgaenge
     _paar_setzen()
     zustand.aendern(lambda z: replace(z, master="codex"))
     kennung = "engineering@4102444800"
@@ -325,7 +325,7 @@ def test_cli_wechsel_auf_gleichen_master_rc0_hinweis(umgebung, capsys):
 
 
 def test_cli_wechsel_fehler_rc_ungleich_null(umgebung, capsys, monkeypatch):
-    monkeypatch.delenv("MASTER_SCHALTER_REPO")
+    monkeypatch.delenv("ORBITDESK_REPO")
     monkeypatch.setattr(uebergabe, "_hat_git", lambda ordner: False)
     assert cli.main(["wechsel", "codex"]) == 1
     assert "Repo nicht gefunden" in capsys.readouterr().err
@@ -347,7 +347,7 @@ def test_cli_status_hat_kopfzeile_statt_masterzeile(umgebung, capsys):
 
 def test_cli_master_zeigt_besetzung_bei_bekannter_lage(umgebung, capsys):
     ende = 4102444800  # 2100
-    from master_schalter import signale
+    from orbitdesk import signale
     signale.claude_schreiben({"five_hour": {"used_percentage": 10, "resets_at": ende},
                               "seven_day": {"used_percentage": 20, "resets_at": ende}})
     sitz = umgebung.parent / "codex" / "2026" / "10" / "14"
@@ -364,3 +364,73 @@ def test_cli_master_zeigt_besetzung_bei_bekannter_lage(umgebung, capsys):
     aus = capsys.readouterr().out
     assert "Lage 1" in aus
     assert "Thinker" in aus and "Reviewer" in aus and "Worker" in aus
+
+
+def _ungueltigen_eintrag_anhaengen():
+    roh = json.loads(vorgaenge.datei().read_text(encoding="utf-8"))
+    roh.append({"id": "kaputt"})            # ungültiger Eintrag neben einem gültigen offenen Vorgang
+    vorgaenge.datei().write_text(json.dumps(roh), encoding="utf-8")
+
+
+def _offener_codex_vorgang(umgebung):
+    _paar_setzen()
+    zustand.aendern(lambda z: replace(z, master="codex"))
+    kennung = "engineering@4102444800"
+    pfad = besitz.pfad(umgebung, paare.laufend_bilden("engineering"))
+    besitz.schreiben(pfad, f"codex {kennung} {JETZT.isoformat()}")
+    vorgaenge.aendern(lambda alt: [*alt, vorgaenge.Vorgang(kennung, "engineering", "lauf-1",
+                                                           "gesendet", JETZT.isoformat())])
+    return pfad
+
+
+def test_rueckwechsel_mit_ungueltigem_eintrag_aendert_nichts(umgebung):
+    pfad = _offener_codex_vorgang(umgebung)
+    _ungueltigen_eintrag_anhaengen()
+    marke, liste = besitz.lesen(pfad), vorgaenge.datei().read_bytes()
+
+    erg = wechsel.wechseln("claude", jetzt=JETZT)
+
+    assert erg.art == "fehler" and erg.meldung == wechsel.MELDUNG_VORGANGSLISTE
+    assert besitz.lesen(pfad) == marke and zustand.lesen().master == "codex"
+    assert vorgaenge.datei().read_bytes() == liste
+
+
+def test_rueckwechsel_setzt_besitzmarken_zurueck_wenn_aendern_spaeter_scheitert(umgebung, monkeypatch):
+    pfad = _offener_codex_vorgang(umgebung)
+    marke = besitz.lesen(pfad)
+
+    def kaputt(*_a, **_k):
+        raise ValueError("Wettlauf: Liste inzwischen defekt")
+
+    monkeypatch.setattr(vorgaenge, "aendern", kaputt)
+    erg = wechsel.wechseln("claude", jetzt=JETZT)
+
+    assert erg.art == "fehler" and erg.meldung.startswith(wechsel.MELDUNG_UNVOLLSTAENDIG)
+    assert "ValueError" in erg.meldung and "nichts geändert" not in erg.meldung
+    assert besitz.lesen(pfad) == marke and zustand.lesen().master == "codex"
+
+
+def test_schreibfehler_der_zweiten_besitzdatei_meldet_nicht_nichts_geaendert(umgebung, monkeypatch):
+    erste = _offener_codex_vorgang(umgebung)
+    marke1 = besitz.lesen(erste)
+    paare.setzen("zweit", "00000000-0000-4000-8000-0000000000c2", paare.laufend_bilden("zweit"), aktiv=True)
+    zweite = besitz.pfad(umgebung, paare.laufend_bilden("zweit"))
+    besitz.schreiben(zweite, f"codex zweit@1 {JETZT.isoformat()}")
+    marke2 = besitz.lesen(zweite)
+    vorgaenge.aendern(lambda alt: [*alt, vorgaenge.Vorgang("zweit@1", "zweit", "lauf-2", "gesendet",
+                                                           JETZT.isoformat())])
+    echt = besitz.schreiben
+
+    def schreiben(pfad, text):
+        if pfad == zweite:
+            raise OSError("Platte voll")
+        return echt(pfad, text)
+
+    monkeypatch.setattr(besitz, "schreiben", schreiben)
+    erg = wechsel.wechseln("claude", jetzt=JETZT)
+
+    assert erg.art == "fehler" and erg.meldung.startswith(wechsel.MELDUNG_UNVOLLSTAENDIG)
+    assert "OSError" in erg.meldung and "nichts geändert" not in erg.meldung
+    monkeypatch.setattr(besitz, "schreiben", echt)
+    assert besitz.lesen(erste) == marke1 and besitz.lesen(zweite) == marke2   # Rücksetzen gelungen
+    assert zustand.lesen().master == "codex"

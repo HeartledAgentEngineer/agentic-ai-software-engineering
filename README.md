@@ -19,7 +19,7 @@ This repository is my curated showcase. It shows **what I built**, **how I work 
 here**.
 
 Day-to-day development happens in the public **[Agentic AI Engineering Lab](https://github.com/HeartledAgentEngineer/agentic-ai-engineering-lab)** (in German): every change
-there goes through an issue, its own branch and a pull request, and `main` accepts it only with ten green required
+there goes through an issue, its own branch and a pull request, and `main` accepts it only with eleven green required
 checks. This showcase is the curated English selection; a project moves here only after a privacy review.
 
 | Start here | What you find |
@@ -37,13 +37,13 @@ Quick links: [Projects](#projects) · [Private Tools](tools/README.md) · [Sonos
 
 | Project | What it is | Stack | Status |
 |---|---|---|---|
-| [OrbitDesk](projects/orbitdesk/) | Windows tray app for Claude Code and Codex quota/limit status; per-topic profiles and handover workflows are experimental | Python, tkinter, pystray, pytest | Quota display in daily use; profiles and handovers experimental |
+| [OrbitDesk](projects/orbitdesk/) | Local control room for several coding agents: issues, worktrees, pull requests, checks, landing order and quota on one 3D screen ([demo](projects/orbitdesk/#orbitdesk)) | Python, SQLite, JavaScript, three.js, MCP, pytest | In daily use on my PC; automatic agent switching is optional and off by default |
 | [Cross-model review](projects/cross-model-review/) | Review loop: a plan or result is checked by a fresh run of another model family; the verdict is a machine-readable line, the protocol is shown to me | Python, Codex CLI, Hermes | In daily use |
 | [Personal AI agent](projects/personal-ai-agent/) | Personal assistant on Android: chat, long-term memory, tool calls, coding-agent routing | Python, FastAPI, web frontend, Termux | In daily use |
 | [Private Tools](tools/README.md) · [Foundry demos](tools/foundry-demos/README.md) | Personal-purpose dictation, selected-text readback, and screenshot OCR/readback; separate runnable Azure Speech/Vision evaluation services are available | Windows, Python, PowerShell | Personal apps plus local evaluation demos; no enterprise deployment |
 | [Sonos Music Drop](projects/sonos-music-drop/README.md) | Local application concept with a deterministic browser simulation using sample data; it does not control Sonos or play audio | Python concept, HTML, CSS, JavaScript | Simulation only; the README gives the repository ZIP instructions and browser entry point |
 | [Concertify](projects/concertify/) | Web app that builds concert playlists from live setlists; migration from prototype to a 5-layer architecture in progress (17 of 80 routes moved) | Python, Flask, SQLite, Server-Sent Events, Spotify / Ticketmaster / Eventim APIs | Working prototype |
-| [ExamTrainer](projects/examtrainer/) | Standalone local certification trainer for AI-103 (extensible to AI-200 / AI-300) with learn mode, timed simulation, 8 question formats, and zero external npm dependencies | JavaScript (ES modules), HTML/CSS, Node.js (`node:test`) | In daily use |
+| [ExamTrainer](projects/examtrainer/) | Standalone local certification trainer for AI-103 (extensible to AI-200 / AI-300) with learn mode, timed simulation, 8 question formats, a local API for AI agents, and zero external npm dependencies | JavaScript (ES modules), HTML/CSS, Node.js (`node:test`) | In daily use |
 | [RAG knowledge base](projects/rag-knowledge-base/) | Semantic knowledge base with hybrid search (vector + full-text reciprocal rank fusion) | Python, FastAPI, PostgreSQL + pgvector, Mistral / Gemini | Working prototype |
 | [Document automation](projects/document-automation/) | Data-driven CV generator: JSON → validated, escaped HTML → A4 PDF, plus PDF merging | Node.js, Puppeteer, pdf-lib, node:test | Stable local tool |
 | [University foundations: mail-order company in C](projects/university-foundations/mail-order-c/) | My 2020 university lab code, unchanged — plus a 2026 review with compiler warnings and characterization tests | C (structs, pointers, linked lists, binary files), clang | Archive + review |
@@ -76,7 +76,7 @@ graph LR
         SR["ShotReader"]
     end
     subgraph System["Agents as one system"]
-        M["OrbitDesk · quota display"]
+        M["OrbitDesk · control room"]
         X["Cross-model review"]
         A["Agent setup"]
     end
@@ -89,15 +89,19 @@ graph LR
 
 Coming from industrial automation, I treat multi-agent software engineering like a **control room (*Leitwarte*)**:
 multiple specialized harnesses and frontier/cloud models operate under one tool-agnostic rule set ([`AGENTS.md`](agent-setup/AGENTS.md)),
-with verification through **[Cross-model review](projects/cross-model-review/)** and automated gates. **[OrbitDesk](projects/orbitdesk/)** is currently most useful as a Windows quota/limit display; its role profiles and handover functions are experimental, not a production coordination plane. See the [enterprise rollout guide](docs/enterprise-rollout.md) for current evidence and planned controls.
+with verification through **[Cross-model review](projects/cross-model-review/)** and automated gates. **[OrbitDesk](projects/orbitdesk/)** is the screen in front of it: one task flies from issue to merge while I watch the agents, the checks and the quota. It is a personal tool on one PC, not a hosted team service; the [enterprise rollout guide](docs/enterprise-rollout.md) lists what a company would still need.
+
+![OrbitDesk: one invented task goes from issue card to agent work, checks and merge](projects/orbitdesk/docs/demo.gif)
+
+*One task from issue to merge, recorded with invented data. [How the workflow works](projects/orbitdesk/README.md#the-workflow-behind-it).*
 
 - **Agent harnesses:** **Claude Code** · **OpenAI Codex** (ChatGPT CLI & Desktop) · **Google Antigravity** · **Hermes** (sensitive agent-workflow content stays on the explicitly approved Foundry route)
 - **Model & provider layer:** Frontier models across families (**Claude Opus/Sonnet**, **OpenAI GPT-6 Sol/Luna/Astra**, **Google Gemini**). **OpenRouter** is used by the personal-purpose speech tools with the user's credentials and by a separate sanitized technical-review route; these are distinct data flows, and OpenRouter carries no blanket privacy guarantee. Sensitive personal agent-workflow content stays with Hermes through an explicitly approved Foundry route. Azure / Foundry is an enterprise evaluation direction; its public source export remains subject to separate privacy review.
 
 ```mermaid
 flowchart TB
-    subgraph Companion["Windows quota companion · OrbitDesk"]
-        OD["Quota / limit status<br/>Experimental role profiles and handovers"]
+    subgraph Companion["Control room · OrbitDesk"]
+        OD["Issues, worktrees, pull requests, checks<br/>Quota, role profiles and handovers"]
     end
     RULES["AGENTS.md + Skills<br/>Tool-agnostic governance"]
     subgraph Harnesses["Agent Harnesses & Model Families"]
@@ -110,7 +114,7 @@ flowchart TB
         HOOK["Git pre-commit hook<br/>Project test suites + identity check"]
         CI["GitHub Actions CI<br/>Gitleaks → Ruff → 8× pytest → Node → Clang C"]
     end
-    PLAN -.->|Operator consults quota status| OD
+    OD -.->|Operator sees state and quota| PLAN
     RULES --> PLAN
     PLAN -->|Technical task| WORK
     WORK -->|Diff + check command = 0| REV
@@ -129,7 +133,7 @@ Each pytest job also writes a job summary (every test with its result, skipped t
 
 | Project | Automated tests | Runs in CI | Known gap |
 |---|---|---|---|
-| OrbitDesk | pytest suite | yes (Windows) | tray/UI interactions use fakes in headless test runs; no fixed count asserted |
+| OrbitDesk | 4,180 pytest tests | yes (Windows) | desktop windows, other vendors' agents and speech use stand-ins; the 3D page is checked by hand and in the recorded demo |
 | typeFREE | 659 pytest tests (658 passed, 1 skipped on CI) | yes (Windows) | hotkeys and audio are mocked; real devices are tested by hand |
 | readFREE | 88 pytest tests | yes (Windows) | clipboard, hotkey API, player and speech client are fakes; a manual smoke test covers real windows and audio, the real key press and voice are tested by hand |
 | ShotReader | PowerShell self-test (`-Test`): speed rules, clipboard-format rule, image fingerprint, decision rules, 30-image memory, local OCR and speech | yes (Windows) | the OpenRouter speech call and the window are checked by hand |
@@ -155,7 +159,7 @@ Every project here was built with AI coding agents (**Claude Code**, **OpenAI Co
 - **Rules are wishes, guards are rules.** What an agent *may* do is enforced by permission settings and a
   pre-commit hook, not by a sentence in a prompt.
 - **Different roles, different models.** One model plans, a model from a different family reviews, cheaper
-  models build — OrbitDesk displays quota status; its role profiles and handover workflow remain experimental. I watch the review protocols instead of carrying messages between agents.
+  models build — OrbitDesk shows who works on what and how much quota is left. I watch the review protocols instead of carrying messages between agents.
 - **State lives in files.** Plans, journals and handover files make it possible to stop, switch tools or switch
   agents in the middle of a task.
 - **Code and docs in the same commit.** Documentation must not claim anything the code does not do.

@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from master_schalter import assistent_vorgaenge as av
-from master_schalter import claude_hook, modi, paare, postfach, status, zustand
+from orbitdesk import assistent_vorgaenge as av
+from orbitdesk import claude_hook, modi, paare, postfach, status, zustand
 
 THEMA = "engineering"
 LAUFEND = paare.laufend_bilden(THEMA)
@@ -74,7 +74,7 @@ def test_liegende_neu_nachricht_wird_als_zusatzkontext_zugestellt(umgebung, caps
     assert rueckgabe == 0
     kontext = _kontext(ausgabe, ereignis)
     zeilen = kontext.split("\n")
-    assert zeilen[0] == claude_hook.EINLEITUNG == "Nachricht des Master-Schalters:"
+    assert zeilen[0] == claude_hook.EINLEITUNG == "Nachricht von OrbitDesk:"
     assert zeilen[1:] == [postfach.text("neu", THEMA, LAUFEND, "v-1")]
     assert _dateien() == []                                                   # Postfach leer
     assert (postfach.ordner("claude", KENNUNG) / "erledigt" / "v-1_neu.json").exists()
@@ -146,7 +146,7 @@ def test_mehrere_nachrichten_stehen_je_zeile_eine(umgebung, capsys, monkeypatch)
 
     _, ausgabe = _lauf(capsys, _ereignis())
 
-    assert _kontext(ausgabe, "UserPromptSubmit") == "Nachricht des Master-Schalters:\nerste Zeile\nzweite Zeile"
+    assert _kontext(ausgabe, "UserPromptSubmit") == "Nachricht von OrbitDesk:\nerste Zeile\nzweite Zeile"
 
 
 def test_ausgabe_enthaelt_weder_kennung_noch_absoluten_pfad(umgebung, capsys, tmp_path):
@@ -365,12 +365,12 @@ def test_statusfehler_bei_stop_ergibt_exit_0(umgebung, capsys, monkeypatch):
 
 # --- Echter Prozess ---------------------------------------------------------------------------------
 
-def _prozess(eingabe: bytes) -> tuple[subprocess.CompletedProcess[bytes], float]:
+def _prozess(eingabe: bytes, python_optionen: tuple[str, ...] = ()) -> tuple[subprocess.CompletedProcess[bytes], float]:
     umgebung = dict(os.environ)
     src = Path(__file__).resolve().parents[1] / "src"
     umgebung["PYTHONPATH"] = str(src)
     start = time.perf_counter()
-    lauf = subprocess.run([sys.executable, "-m", "master_schalter.claude_hook"], input=eingabe,
+    lauf = subprocess.run([sys.executable, *python_optionen, "-m", "orbitdesk.claude_hook"], input=eingabe,
                           capture_output=True, env=umgebung, timeout=30)
     return lauf, time.perf_counter() - start
 
@@ -529,11 +529,11 @@ def test_claude_hook_importiert_auf_modulebene_nur_die_standardbibliothek():
 @pytest.mark.parametrize("name", ["modi", "status", "postfach"])
 @pytest.mark.parametrize("ereignis", ["UserPromptSubmit", "PostToolUse", "Stop"])
 def test_importfehler_wird_geschluckt(umgebung, capsys, monkeypatch, name, ereignis):
-    import master_schalter
+    import orbitdesk
 
     _neu_einlegen(umgebung)
-    monkeypatch.delattr(master_schalter, name, raising=False)                 # sonst umgeht `from . import` sys.modules
-    monkeypatch.setitem(sys.modules, f"master_schalter.{name}", None)         # Import scheitert mit ImportError
+    monkeypatch.delattr(orbitdesk, name, raising=False)                 # sonst umgeht `from . import` sys.modules
+    monkeypatch.setitem(sys.modules, f"orbitdesk.{name}", None)         # Import scheitert mit ImportError
 
     rueckgabe, ausgabe = _lauf(capsys, _ereignis(ereignis))
 
@@ -562,27 +562,76 @@ def test_belegte_globale_sperre_haelt_den_hook_nicht_auf(umgebung, capsys):
     assert _kontext(ausgabe, "UserPromptSubmit") and av.finden("v-1").phase == "im_chat"
 
 
-def _leerlauf() -> float:
-    """Dauer eines reinen Prozessstarts mit Import des Hooks (ohne Ereignis, ohne Sperre, ohne Nebenwirkung)."""
+# Paketmodule, die der Hook auf dem UserPromptSubmit-Pfad erst in `main()` lädt (#234); der Wächtertest unten hält
+# die Gleichheit der Importmengen fest.
+HOOK_PAKETMODULE = ("auftraege", "chat_nachricht", "claude_vorlauf", "modi", "postfach", "status")
+
+
+def _leerlauf_code(module: tuple[str, ...] = ()) -> str:
+    code = "import orbitdesk.claude_hook"
+    if module:
+        code += "; from orbitdesk import " + ", ".join(module)
+    return code
+
+
+def _leerlauf_kind(
+    module: tuple[str, ...] = (), python_optionen: tuple[str, ...] = ()
+) -> tuple[subprocess.CompletedProcess[bytes], float]:
+    """Startet den wirkungslosen Vergleichsprozess und liefert Prozess samt Dauer."""
     umgebung = dict(os.environ)
     umgebung["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
     start = time.perf_counter()
-    lauf = subprocess.run([sys.executable, "-c", "import master_schalter.claude_hook"], env=umgebung,
+    lauf = subprocess.run([sys.executable, *python_optionen, "-c", _leerlauf_code(module)], env=umgebung,
                           capture_output=True, timeout=60)
+    return lauf, time.perf_counter() - start
+
+
+def _leerlauf(module: tuple[str, ...] = ()) -> float:
+    """Dauer des wirkungslosen Vergleichsprozesses; mit `module` lädt er zusätzlich diese Paketmodule."""
+    lauf, dauer = _leerlauf_kind(module)
     assert lauf.returncode == 0
-    return time.perf_counter() - start
+    return dauer
+
+
+def _paketmodule(stderr: bytes) -> set[str]:
+    module = set()
+    for zeile in stderr.decode("utf-8", errors="replace").splitlines():
+        if not zeile.startswith("import time:"):
+            continue
+        name = zeile.rsplit("|", 1)[-1].strip()
+        if name.split(".", 1)[0] == "orbitdesk":
+            module.add(name)
+    return module
+
+
+def test_leerlauf_laedt_dieselben_paketmodule_wie_der_hook_bei_belegter_sperre(umgebung):
+    _neu_einlegen(umgebung)
+
+    with zustand.sperre(10.0):
+        hook, _ = _prozess(_ereignis(), ("-X", "importtime"))
+    # Der Leerlauf lädt dieselben Paketmodule wie der Hook.
+    leerlauf, _ = _leerlauf_kind(HOOK_PAKETMODULE, ("-X", "importtime"))
+
+    module_hook = _paketmodule(hook.stderr)
+    module_leerlauf = _paketmodule(leerlauf.stderr)
+    assert hook.returncode == 0 and leerlauf.returncode == 0
+    assert all(not zeile or zeile.startswith(b"import time:") for zeile in hook.stderr.splitlines())
+    assert module_leerlauf == module_hook | {"orbitdesk.claude_hook"}
+    assert "orbitdesk.claude_hook" not in module_hook
+    assert _dateien() == ["v-1_neu.json"]
 
 
 def test_belegte_globale_sperre_im_eigenen_prozess(umgebung):
-    # Keine feste Wanduhrgrenze: ein Prozessstart dauert unter Volllast auch mal > 5 s. Verglichen wird mit einem
-    # Leerlauf (gleicher Start, gleicher Import), unmittelbar davor gemessen; die belegte Sperre darf höchstens ihre
+    # Ursache #234: der alte Vergleich importierte weniger Paketmodule als der Hook. Keine feste Wanduhrgrenze:
+    # ein Prozessstart dauert unter Volllast auch mal > 5 s. Verglichen wird mit einem Leerlauf (gleicher Start,
+    # gleicher Import), unmittelbar davor gemessen; die belegte Sperre darf höchstens ihre
     # Sperrfrist (0,3 s) kosten. Ein einzelner Lastausreißer wird mit bis zu drei frisch verglichenen Versuchen
     # abgefangen – ein Hook, der wirklich auf die Sperre wartet, wäre jedes Mal um viele Sekunden zu langsam.
     _neu_einlegen(umgebung)
     ergebnisse = []
 
     for _ in range(3):
-        leerlauf = _leerlauf()
+        leerlauf = _leerlauf(HOOK_PAKETMODULE)
         with zustand.sperre(10.0):
             lauf, dauer = _prozess(_ereignis())
         assert lauf.returncode == 0 and lauf.stderr == b""
@@ -718,7 +767,7 @@ def test_bestaetigen_laesst_die_datei_liegen_wenn_die_rolle_noch_nicht_gesetzt_i
 def _prozess_mit_stdout(eingabe: bytes, stdout) -> subprocess.CompletedProcess[bytes]:
     umgebung = dict(os.environ)
     umgebung["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
-    return subprocess.run([sys.executable, "-m", "master_schalter.claude_hook"], input=eingabe,
+    return subprocess.run([sys.executable, "-m", "orbitdesk.claude_hook"], input=eingabe,
                           stdout=stdout, stderr=subprocess.PIPE, env=umgebung, timeout=30)
 
 

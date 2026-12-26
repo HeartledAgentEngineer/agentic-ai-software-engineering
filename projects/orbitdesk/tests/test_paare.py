@@ -1,15 +1,15 @@
 """Tests für die Paare (`paare.json`): Prüfung von Thema, Kennung und laufendem Pfad."""
 import pytest
 
-from master_schalter import besitz, paare
+from orbitdesk import besitz, paare
 
-THREAD_A = "01a12557-3bb3-7171-a021-53e6ac879534"
-THREAD_B = "01a0a68e-5041-7610-a528-38d42f66bed3"
+THREAD_A = "016bccde-1234-7000-8000-000000000001"
+THREAD_B = "016accde-1234-7000-8000-000000000001"
 
 
 @pytest.fixture
 def daten(tmp_path, monkeypatch):
-    monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(tmp_path / "daten"))
+    monkeypatch.setenv("ORBITDESK_DATEN", str(tmp_path / "daten"))
     return tmp_path / "daten"
 
 
@@ -40,7 +40,7 @@ def test_kennung_wird_kanonisch_gespeichert():
     assert paare.thread_pruefen(THREAD_A.upper()) == THREAD_A
 
 
-@pytest.mark.parametrize("wert", ["", "keine-uuid", "01a12557-3bb3-7171-a021", 42, None])
+@pytest.mark.parametrize("wert", ["", "keine-uuid", "016bccde-1234-7000-8000", 42, None])
 def test_ungueltige_kennung_abgelehnt(wert):
     with pytest.raises(paare.PaarFehler):
         paare.thread_pruefen(wert)
@@ -152,3 +152,12 @@ def test_besitz_pfad_ist_idempotent(tmp_path):
     assert besitz.pfad(tmp_path, ".hermes/uebergabe/laufend/engineering.md") == erwartet
     assert besitz.pfad(tmp_path, ".hermes/uebergabe/laufend/engineering.master") == erwartet
     assert besitz.pfad(tmp_path, ".hermes/uebergabe/laufend/engineering.master.master") != erwartet
+
+
+def test_thema_entfernen_erfolgreich_und_unbekannt(daten):
+    paare.setzen("thema-x", THREAD_A, paare.laufend_bilden("thema-x"))
+    assert any(p.thema == "thema-x" for p in paare.lesen())
+    assert paare.thema_entfernen("thema-x") is True
+    assert not any(p.thema == "thema-x" for p in paare.lesen())
+    assert paare.thema_entfernen("thema-x") is False
+

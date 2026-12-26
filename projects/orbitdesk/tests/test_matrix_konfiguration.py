@@ -1,6 +1,6 @@
 """Tests für die Matrix-Konfiguration ('Nach Kontingent')."""
 import json
-from master_schalter import matrix_konfiguration as mk
+from orbitdesk import matrix_konfiguration as mk
 
 
 def test_default_matrix_hat_alle_vier_lagen_und_schwellen():
@@ -30,10 +30,10 @@ def test_matrix_schreiben_und_lesen_roundtrip(tmp_path):
     assert "lage_3" in gelesen
 
 
-def test_presets_enthalten_integrative_maschine_und_argon(tmp_path):
+def test_presets_enthalten_integrative_maschine_und_antigravity(tmp_path):
     datei = tmp_path / "matrix-preset-test.json"
     assert "Integrative Maschine (Claude Opus 5.5)" in mk.PRESETS
-    assert "Antigravity & Argon (Google AI)" in mk.PRESETS
+    assert "Antigravity (Google AI)" in mk.PRESETS
     assert "Gemini 3.8 Flash Fokus" in mk.PRESETS
 
     # Preset Integrative Maschine anwenden
@@ -42,19 +42,19 @@ def test_presets_enthalten_integrative_maschine_und_argon(tmp_path):
     assert daten["lage_1"]["master"] == "Claude Opus 5.5"
     assert daten["lage_1"]["worker"] == "Gemini 3.8 Flash"
 
-    # Preset Argon anwenden
-    daten_argon = mk.preset_anwenden("Antigravity & Argon (Google AI)", datei=datei)
-    assert daten_argon["lage_1"]["master"] == "Argon (Antigravity)"
+    # Preset Antigravity anwenden
+    daten_agy = mk.preset_anwenden("Antigravity (Google AI)", datei=datei)
+    assert daten_agy["lage_1"]["master"] == "Gemini (Antigravity)"
 
 
 def test_themen_rotation_lesen_und_schreiben(tmp_path):
     datei = tmp_path / "matrix-themen-test.json"
     assert "Antigravity ➔ Hermes ➔ Codex" in mk.VERFUEGBARE_ROTATIONEN
-    assert "Integrative Maschine (Claude Opus 5.5 ➔ Argon ➔ Gemini 3.8 Flash)" in mk.VERFUEGBARE_ROTATIONEN
+    assert "Integrative Maschine (Claude Opus 5.5 ➔ Antigravity ➔ Gemini 3.8 Flash)" in mk.VERFUEGBARE_ROTATIONEN
 
     # Standard lesen wenn noch nichts hinterlegt
     default_einst = mk.themen_einstellungen_lesen("neues-projekt", datei=datei)
-    assert default_einst["rotation"] == "Antigravity ➔ Hermes ➔ Codex"
+    assert default_einst["rotation"] == mk.STANDARD_ROTATION_TEXT
 
     # Spezifische Rotation für das Thema schreiben
     assert mk.themen_einstellungen_schreiben("neues-projekt", {

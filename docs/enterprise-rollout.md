@@ -6,9 +6,9 @@ This guide separates the current public code and development checks from a propo
 
 ## Current application and data boundaries
 
-**Implemented — personal desktop use.** OrbitDesk is a Windows tray application for Claude Code and Codex quota/limit status. Its state is stored per user under `%USERPROFILE%/.master-schalter`. Claude quota refresh calls an authenticated usage endpoint; Codex status uses local session data and an app-server refresh. Local storage does not make the application offline.
+**Implemented — personal desktop use.** OrbitDesk is a local control room for one developer PC: a web page served on the loopback address, plus a Windows tray icon. It shows issues, worktrees, pull requests, checks, agent activity and quota. Its state is stored per user under `%USERPROFILE%/.master-schalter`. Claude quota refresh calls an authenticated usage endpoint; Codex status uses local session data and an app-server refresh. Local storage does not make the application offline.
 
-**Implemented but experimental — profiles and handovers.** Per-topic profiles store routing preferences for a master, worker provider, and model. They do not launch worker sessions. The code also contains technical handover and acknowledgement flows protected by local topic locks. These features have not been established as an organization-wide orchestration service. The current application has no organization-level SSO, multi-tenant authorization, or central audit service.
+**Implemented for personal use — profiles, handovers and starting work.** Per-topic profiles store routing preferences for a master, worker provider, and model. The code contains handover and acknowledgement flows protected by local topic locks, can start an agent on an issue, and can wake a project's agent chat when its checks finish. Automatic switching at a quota limit is off by default. These features have not been established as an organization-wide orchestration service. The current application has no organization-level SSO, multi-tenant authorization, or central audit service.
 
 **Privacy boundary.** The personal-purpose speech tools use separate, user-configured OpenRouter application routes; their speech or text is sent to the remote provider, and this is not a privacy guarantee. The agent-review workflow's OpenRouter route is different and accepts only sanitized technical input. Sensitive personal material stays with Hermes through an explicitly approved Foundry route. This repository also contains separate local Azure Speech/Vision evaluation demos for the three tools; they do not implement enterprise identity or deployment controls. No general “privacy-first” guarantee is made for OpenRouter.
 
@@ -76,7 +76,7 @@ In short: continuous integration is automatic; continuous delivery exists as a t
 
 ## Monitoring, cost, scale, and rollback
 
-**Implemented:** OrbitDesk presents local quota/limit status and stale or unknown measurements. **Not implemented:** central service health, organization-wide alerts, cost allocation, audit aggregation, autoscaling, or a fleet-management console.
+**Implemented:** OrbitDesk presents the state of one repository, local quota/limit status, estimated Hermes API cost, and stale or unknown measurements. **Not implemented:** central service health, organization-wide alerts, cost allocation, audit aggregation, autoscaling, or a fleet-management console.
 
 **Planned operational telemetry:** monitor latency, error rate, provider 429 responses, and cost by approved environment or cost label. Keep audio, transcripts, screenshots, prompts, and generated text out of telemetry; retain only approved operational metadata. Assign an owner and budget before increasing use.
 

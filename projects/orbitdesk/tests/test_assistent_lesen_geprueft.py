@@ -6,7 +6,7 @@ from dataclasses import asdict
 
 import pytest
 
-from master_schalter import assistent_vorgaenge as av
+from orbitdesk import assistent_vorgaenge as av
 
 
 def _vorgang(ident: str = "v-1") -> dict:

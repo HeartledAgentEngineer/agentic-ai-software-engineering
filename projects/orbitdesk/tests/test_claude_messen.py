@@ -12,7 +12,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import pytest
 
-from master_schalter import claude_messen, signale, zustand
+from orbitdesk import claude_messen, signale, zustand
+from orbitdesk.claude_messen import token_erneuern as token_erneuern_echt   # echte Implementierung (die conftest-Attrappe ersetzt nur das Modul-Attribut)
 
 
 JETZT = datetime(2026, 10, 14, 22, 0, tzinfo=timezone.utc)
@@ -94,7 +95,7 @@ def test_authfehler_sind_unterschieden_und_erneuern_keinen_cache(tmp_path, inhal
     assert fehler.value.kategorie == kategorie
     assert ziel.read_bytes() == alt
     assert TOKEN not in str(fehler.value)
-    assert "Claude Code" in str(fehler.value) and "auth login --claudeai" in str(fehler.value)
+    assert "Claude Code einmal öffnen" in str(fehler.value)
     assert "Desktop" not in str(fehler.value) or "nicht" in str(fehler.value)
 
 
@@ -390,6 +391,94 @@ def _erneuernde_cli(credentials, erneuerungen):
     return erneuern
 
 
+def _erneuerndes_token(credentials, erneuerungen):
+    """Fälschung von `token_erneuern`: zählt und schreibt gültige Credentials, als hätte der Refresh geklappt."""
+
+    def erneuern(*args, **kwargs):
+        erneuerungen.append(1)
+        _credentials(credentials)
+        return True
+
+    return erneuern
+
+
+def test_abgelaufen_erneuert_sich_selbst_ueber_den_refresh_token(tmp_path, monkeypatch, erneuerungen):
+    """Hauptweg seit v0.7.10: die Messung erneuert sich über den Refresh-Token – ganz ohne CLI-Anstoß."""
+    credentials = _abgelaufene_credentials(tmp_path)
+    ziel = tmp_path / "k.json"
+    messungen = _Messungen(monkeypatch)
+    token_aufrufe = []
+    monkeypatch.setattr(claude_messen, "token_erneuern", _erneuerndes_token(credentials, token_aufrufe))
+
+    assert claude_messen.messen(credentials_datei=credentials, ziel=ziel, jetzt=JETZT,
+                                transport=lambda *a, **k: Antwort(_antwort()))
+
+    assert len(token_aufrufe) == 1 and messungen.anzahl == 2
+    assert erneuerungen == []                      # die CLI wurde nicht gebraucht
+    assert signale.claude_lesen(ziel, jetzt=JETZT).fenster_nach_name("5h").prozent == 81.5
+    assert "claude" not in signale.messfehler_lesen()
+
+
+def test_token_erneuern_schreibt_frische_anmeldung_atomar_zurueck(tmp_path):
+    pfad = tmp_path / "credentials.json"
+    pfad.write_text(json.dumps({
+        "claudeAiOauth": {"accessToken": "alt", "refreshToken": "r1", "expiresAt": ABGELAUFEN,
+                          "scopes": ["user:inference"], "subscriptionType": "max"},
+        "trustedDeviceEnrolledAfterRefusalAtMs": 7,
+    }), encoding="utf-8")
+    gesendet = {}
+
+    def transport(anfrage, timeout):
+        gesendet["url"] = anfrage.full_url
+        gesendet["koerper"] = json.loads(anfrage.data.decode("utf-8"))
+        gesendet["ua"] = anfrage.get_header("User-agent")
+        return Antwort(json.dumps({"access_token": "neu", "refresh_token": "r2", "expires_in": 28800}).encode("utf-8"))
+
+    assert token_erneuern_echt(pfad, transport=transport) is True
+
+    roh = json.loads(pfad.read_text(encoding="utf-8"))
+    oauth = roh["claudeAiOauth"]
+    assert oauth["accessToken"] == "neu" and oauth["refreshToken"] == "r2"
+    assert oauth["expiresAt"] > 1_500_000_000_000
+    assert oauth["scopes"] == ["user:inference"] and oauth["subscriptionType"] == "max"
+    assert roh["trustedDeviceEnrolledAfterRefusalAtMs"] == 7
+    assert gesendet["url"] == claude_messen.TOKEN_URL
+    assert gesendet["ua"] == claude_messen.USER_AGENT          # ohne CLI-Kennung blockt Cloudflare
+    assert gesendet["koerper"]["grant_type"] == "refresh_token"
+    assert gesendet["koerper"]["refresh_token"] == "r1"
+    assert gesendet["koerper"]["client_id"] == claude_messen.CLIENT_ID
+
+
+def test_token_erneuern_ohne_netz_akzeptiert_parallel_erneuerte_datei(tmp_path):
+    """Claude Code war schneller: der Grant scheitert, doch die Datei trägt schon einen frischen Token."""
+    pfad = tmp_path / "credentials.json"
+    _credentials(pfad, expires_at=ABGELAUFEN)
+
+    def transport(anfrage, timeout):
+        _credentials(pfad)                         # „parallel“ frisch geschrieben
+        raise OSError("kein Netz")
+
+    assert token_erneuern_echt(pfad, transport=transport) is True
+
+
+def test_token_erneuern_ohne_refresh_token_und_bei_fehler_bleibt_alles_stehen(tmp_path):
+    pfad = tmp_path / "credentials.json"
+    pfad.write_text(json.dumps({"claudeAiOauth": {"accessToken": "alt", "expiresAt": ABGELAUFEN}}), encoding="utf-8")
+    vorher = pfad.read_bytes()
+    assert token_erneuern_echt(pfad, transport=lambda *a, **k: Antwort(b"{}")) is False
+    assert pfad.read_bytes() == vorher             # ohne Refresh-Token wird nichts angefasst
+
+    pfad.write_text(json.dumps({"claudeAiOauth": {"accessToken": "alt", "refreshToken": "r1",
+                                                  "expiresAt": ABGELAUFEN}}), encoding="utf-8")
+    vorher = pfad.read_bytes()
+
+    def kaputt(anfrage, timeout):
+        raise OSError("kein Netz")
+
+    assert token_erneuern_echt(pfad, transport=kaputt) is False
+    assert pfad.read_bytes() == vorher
+
+
 def _messen_erwartet_fehler(credentials, jetzt=JETZT):
     with pytest.raises(claude_messen.MessFehler) as fehler:
         claude_messen.messen(credentials_datei=credentials, ziel=credentials.parent / "k.json", jetzt=jetzt,
@@ -420,7 +509,7 @@ def test_weiterhin_abgelaufen_nennt_ohne_erfolg_und_die_uhrzeit(tmp_path, monkey
 
     uhrzeit = JETZT.astimezone().strftime("%H:%M")
     erwartet = (f"Claude-Messzugang abgelaufen – automatische Erneuerung um {uhrzeit} ohne Erfolg; "
-                "Claude Code auth login --claudeai ausführen")
+                "Claude Code einmal öffnen reicht in der Regel")
     assert str(fehler) == erwartet and fehler.kategorie == "anmeldung_abgelaufen"
     assert len(erneuerungen) == 1 and messungen.anzahl == 2
     eintrag = signale.messfehler_lesen()["claude"]
@@ -564,7 +653,7 @@ def test_erneuerung_die_wirft_stoert_die_messung_nicht(tmp_path, monkeypatch):
 _PARALLEL_SKRIPT = """
 import sys, time
 from pathlib import Path
-from master_schalter import claude_messen
+from orbitdesk import claude_messen
 
 zaehler, credentials, start = sys.argv[1:4]
 
@@ -590,7 +679,7 @@ def test_zwei_prozesse_gleichzeitig_erneuern_genau_einmal(tmp_path):
     credentials = _abgelaufene_credentials(tmp_path)
     zaehler = tmp_path / "erneuerungen.txt"
     daten = tmp_path / "parallel-daten"
-    umgebung = {**os.environ, "MASTER_SCHALTER_DATEN": str(daten),
+    umgebung = {**os.environ, "ORBITDESK_DATEN": str(daten),
                 "PYTHONPATH": str(Path(claude_messen.__file__).resolve().parent.parent)}
     start = time.time() + 1.5
     prozesse = [subprocess.Popen([sys.executable, "-c", _PARALLEL_SKRIPT, str(zaehler), str(credentials), str(start)],
@@ -606,7 +695,7 @@ def test_zwei_prozesse_gleichzeitig_erneuern_genau_einmal(tmp_path):
 def test_alle_messwege_laufen_durch_messen_cli_erneuert_beim_abgelaufenen_zugang(tmp_path, monkeypatch, erneuerungen,
                                                                                   capsys):
     """`claude-messen` ruft ohne Umweg `claude_messen.messen()`: abgelaufener Zugang ⇒ ein Erneuerungsversuch."""
-    from master_schalter import cli
+    from orbitdesk import cli
 
     konfig = tmp_path / "claude-konfiguration"
     _credentials(konfig / ".credentials.json", expires_at=ABGELAUFEN)

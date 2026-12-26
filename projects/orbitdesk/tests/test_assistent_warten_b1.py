@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from master_schalter import assistent_vorgaenge as av
-from master_schalter import abgabe_nachweis, assistent, automatik, modi
+from orbitdesk import assistent_vorgaenge as av
+from orbitdesk import abgabe_nachweis, assistent, paare
 
 
 def _eintrag(**felder):
@@ -96,13 +96,21 @@ def test_wartemodus_verlangt_beide_chatreferenzen_vor_pruefungen():
         assistent.uebergeben("engineering", "hermes", abgabe_modus="warten")
 
 
-def test_nachweis_bindet_frischen_kopf_head_und_datei(tmp_path, monkeypatch):
-    datei = tmp_path / "engineering.md"
+@pytest.fixture
+def registrierte_uebergabe(tmp_path, monkeypatch):
+    (tmp_path / ".git").mkdir()
+    monkeypatch.setenv("ORBITDESK_DATEN", str(tmp_path / "daten"))
+    laufend = paare.laufend_bilden("engineering")
+    paare.setzen("engineering", "016bccde-1234-7000-8000-000000000001", laufend, aktiv=True)
+    datei = tmp_path / laufend
+    datei.parent.mkdir(parents=True)
+    return datei
+
+
+def test_nachweis_bindet_frischen_kopf_head_und_datei(tmp_path, registrierte_uebergabe):
+    datei = registrierte_uebergabe
     datei.write_text("Übergabebereit: ja · 2026-10-29T00:00:00+00:00 · aaaaaaa\nStand", encoding="utf-8")
     kopfzeit = datetime(2026, 10, 29, 0, 0, tzinfo=timezone.utc)
-    monkeypatch.setattr(modi, "_paar_pruefen", lambda *_args, **_kwargs: (None, datei))
-    monkeypatch.setattr(automatik, "kopfzeile_lesen", lambda _pfad: ("ja", kopfzeit, "aaaaaaa"))
-    monkeypatch.setattr(automatik, "kopf_hash", lambda _repo, _git: "a" * 40)
     vorgang = SimpleNamespace(abgabe_seit="2026-10-28T23:59:00+00:00")
 
     beweis = abgabe_nachweis.pruefen("engineering", vorgang, tmp_path, kopfzeit + timedelta(minutes=1),
@@ -113,13 +121,12 @@ def test_nachweis_bindet_frischen_kopf_head_und_datei(tmp_path, monkeypatch):
     assert abgabe_nachweis.passt(SimpleNamespace(abgabe_nachweis=beweis.als_dict()), beweis)
 
 
-def test_nachweis_blockiert_kopf_vor_abgabeauftrag(tmp_path, monkeypatch):
-    datei = tmp_path / "engineering.md"
-    datei.write_text("synthetic", encoding="utf-8")
+def test_nachweis_blockiert_kopf_vor_abgabeauftrag(tmp_path, registrierte_uebergabe):
+    registrierte_uebergabe.write_text(
+        "Übergabebereit: ja · 2026-10-29T00:00:00+00:00 · aaaaaaa\nStand",
+        encoding="utf-8",
+    )
     kopfzeit = datetime(2026, 10, 29, 0, 0, tzinfo=timezone.utc)
-    monkeypatch.setattr(modi, "_paar_pruefen", lambda *_args, **_kwargs: (None, datei))
-    monkeypatch.setattr(automatik, "kopfzeile_lesen", lambda _pfad: ("ja", kopfzeit, "aaaaaaa"))
-    monkeypatch.setattr(automatik, "kopf_hash", lambda _repo, _git: "a" * 40)
 
     with pytest.raises(abgabe_nachweis.NachweisFehler, match="vor diesem Abgabeauftrag"):
         abgabe_nachweis.pruefen("engineering", SimpleNamespace(abgabe_seit="2026-10-29T00:01:00+00:00"),

@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-from master_schalter import auftraege, claude_hook, cli, postfach, status
+from orbitdesk import auftraege, claude_hook, cli, postfach, status
 
 KENNUNG = "sitzung-4711"
 THEMA = "engineering"
@@ -58,7 +58,7 @@ def test_backslashes_werden_normalisiert(umgebung, auftrag_datei):
     ("docs/auftrag.md", "unter `.hermes/`"),
     (".hermes/plans/auftrag.txt", "auf `.md`"),
     (".hermes/../README.md", "ohne `..`"),
-    ("C:/Users/x/.hermes/a.md", "repo-relativer"),
+    ("C:/Users/<user>/.hermes/a.md", "repo-relativer"),  # pii-schranke: erlaubt
     ("/.hermes/a.md", "repo-relativer"),
     (".hermes/plans/fehlt.md", "nicht gefunden"),
     ("", "fehlt"),
@@ -82,7 +82,7 @@ def test_unzulaessiger_absender_und_thema(umgebung, auftrag_datei):
         auftraege.einlegen(KENNUNG, "Thema!", auftrag_datei, umgebung.repo)
 
 
-def test_basis_folgt_master_schalter_repo(umgebung):
+def test_basis_folgt_orbitdesk_repo(umgebung):
     assert auftraege.basis() == umgebung.repo
 
 
@@ -96,9 +96,9 @@ def test_basis_findet_hauptarbeitsbaum_aus_einem_worktree(tmp_path, monkeypatch)
     subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"], cwd=haupt, check=True)
     neben = tmp_path / "neben"
     subprocess.run(["git", "worktree", "add", "-q", str(neben)], cwd=haupt, check=True)
-    modulordner = neben / "src" / "master_schalter"
+    modulordner = neben / "src" / "orbitdesk"
     modulordner.mkdir(parents=True)
-    monkeypatch.delenv("MASTER_SCHALTER_REPO", raising=False)
+    monkeypatch.delenv("ORBITDESK_REPO", raising=False)
     monkeypatch.setattr(auftraege, "__file__", str(modulordner / "auftraege.py"))
 
     assert auftraege.basis().resolve() == haupt.resolve()

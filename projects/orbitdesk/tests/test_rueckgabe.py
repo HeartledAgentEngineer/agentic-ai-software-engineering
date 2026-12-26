@@ -5,10 +5,10 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from master_schalter import automatik, besitz, codex_senden, modi, paare, rueckgabe, vorgaenge, zustand
+from orbitdesk import automatik, besitz, codex_senden, modi, paare, rueckgabe, vorgaenge, zustand
 
-THREAD = "01a12557-3bb3-7171-a021-53e6ac879534"
-THREAD2 = "01a0a68e-5041-7610-a528-38d42f66bed3"
+THREAD = "016bccde-1234-7000-8000-000000000001"
+THREAD2 = "016accde-1234-7000-8000-000000000001"
 JETZT = datetime(2026, 10, 16, 4, 0, tzinfo=timezone.utc)
 FULL_HEAD = "abcdef1234567890abcdef1234567890abcdef12"
 KURZ = "abcdef1"
@@ -19,10 +19,10 @@ LAUFEND = ".hermes/uebergabe/laufend/engineering.md"
 def umgebung(tmp_path, monkeypatch):
     repo = tmp_path / "repo"
     (repo / ".git").mkdir(parents=True)
-    monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(tmp_path / "daten"))
-    monkeypatch.setenv("MASTER_SCHALTER_CODEX_SESSIONS", str(tmp_path / "codex"))
-    monkeypatch.setenv("MASTER_SCHALTER_REPO", str(repo))
-    monkeypatch.setenv("MASTER_SCHALTER_CODEX", "C:/werkzeuge/codex.exe")
+    monkeypatch.setenv("ORBITDESK_DATEN", str(tmp_path / "daten"))
+    monkeypatch.setenv("ORBITDESK_CODEX_SESSIONS", str(tmp_path / "codex"))
+    monkeypatch.setenv("ORBITDESK_REPO", str(repo))
+    monkeypatch.setenv("ORBITDESK_CODEX", "C:/werkzeuge/codex.exe")
     return repo
 
 
@@ -115,7 +115,7 @@ def test_nein_beim_zweiten_blick_wird_nie_ueberstimmt(umgebung, transport):
     _master_setzen()
     _paar()
     datei = _laufend(umgebung)
-    import master_schalter.automatik as am
+    import orbitdesk.automatik as am
     from unittest import mock
     with mock.patch.object(am, "uebergabepunkt",
                            return_value=(False, am.STATUS_UEBERGABEPUNKT)):
@@ -126,7 +126,7 @@ def test_nein_beim_zweiten_blick_wird_nie_ueberstimmt(umgebung, transport):
 
 
 def test_kopfzeile_ziehen_verweigert_nein_und_kaputte_zeilen(umgebung):
-    from master_schalter import rueckgabe as rk
+    from orbitdesk import rueckgabe as rk
     datei = _laufend(umgebung, bereit="nein")
     vorher = datei.read_text(encoding="utf-8")
     assert rk.kopfzeile_ziehen(datei, "abcdef1", JETZT) is False
@@ -493,3 +493,40 @@ def test_direkte_absicherung_stoppt_ohne_zentrale_schutzpruefung(umgebung, trans
     assert "Modusumschaltung unvollständig" in staende[0].status
     assert besitz.lesen(master) == marke                  # bytegleich, keine Reservierung
     assert "wiederaufnahme" not in besitz.lesen(master)
+
+
+@pytest.mark.parametrize("erneut", [False, True])
+def test_unlesbare_vorgangsliste_ueberschreibt_reservierung_nie(umgebung, transport, erneut):
+    aufrufe = transport(0)
+    _master_setzen()
+    _paar()
+    _laufend(umgebung)
+    alt = f"codex alt@1 {(JETZT - timedelta(minutes=5)).isoformat()}"
+    zeile = f"reserviert alt-lauf {JETZT.isoformat()} vorzustand {alt}"
+    besitz.schreiben(besitz.pfad(umgebung, LAUFEND), zeile)
+    vorgaenge.datei().write_text("{kaputt", encoding="utf-8")
+    staende = _lauf(umgebung, erneut=erneut)
+    assert staende[0].phase == "fehler" and "nicht prüfbar" in staende[0].status
+    assert _master(umgebung) == zeile and aufrufe == []
+
+
+def test_unlesbare_vorgangsliste_sperrt_auch_ohne_reservierung_das_senden(umgebung, transport):
+    aufrufe = transport(0)
+    _master_setzen()
+    _paar()
+    _laufend(umgebung)
+    vorgaenge.datei().write_text("[1]", encoding="utf-8")
+    staende = _lauf(umgebung)
+    assert staende[0].phase == "fehler" and aufrufe == []
+
+
+def test_erneut_mit_beschaedigter_vorgangsliste_ueberschreibt_sie_nicht_und_sendet_nicht(umgebung, transport):
+    aufrufe = transport(0)
+    _master_setzen()
+    _paar()
+    _laufend(umgebung)
+    vorgaenge.datei().write_text("{kaputt", encoding="utf-8")
+    staende = _lauf(umgebung, erneut=True)
+    assert staende[0].phase == "fehler" and aufrufe == []
+    assert vorgaenge.datei().read_text(encoding="utf-8") == "{kaputt"
+    assert "rueckgabe-" not in _master(umgebung)

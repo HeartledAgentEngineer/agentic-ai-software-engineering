@@ -2,6 +2,14 @@
 
 A standalone local browser app for Microsoft certification practice (**AI-103**, with schema-validated import profiles for **AI-200** and **AI-300**). Zero external npm dependencies — built with plain ES modules and Node.js built-ins.
 
+![ExamTrainer: a practice question about agent tools is answered in learn mode, then every option, the matching table and the memory hook are explained](docs/demo.gif)
+
+**What you see:** the bundled AI-103 pack in learn mode. Three answers are chosen and revealed: every option is explained, right or
+wrong, followed by a table that matches each requirement to its option, a memory hook and the Microsoft Learn source. The recording runs without
+any AI service.
+
+I built this app to prepare for AI-103 and passed the exam in December 2026.
+
 **Stack:** JavaScript (ES modules) · HTML/CSS · Node.js (`node:http`, `node:test`) · JSON Schema
 
 ## Quick start (no `npm install` needed)
@@ -29,6 +37,23 @@ npm test         # 136 passed (node --test tests/*.test.mjs tests/abnahme/*.test
 - **Honest readiness scoring:** Separates raw score, percentage, and an explicitly marked *internal approximation* on a 0–1,000 scale (not an official Microsoft score); readiness requires two consecutive simulations at 850 or more internal points, and the share of unseen questions is shown alongside.
 - **Local agent API (loopback only):** `GET /api/current`, `GET /api/current.md`, and `GET /api/status` expose the active question on `127.0.0.1:4173` (solutions automatically hidden in exam mode to prevent spoilers).
 - **Local pack store:** Imports validated packs into `~/.examtrainer/packs/` (outside Git, configurable via `EXAMTRAINER_DATA_DIR`) with SHA-256 verification and path-traversal / symlink protection.
+
+## How AI is used
+
+| AI feature | How it works | In this showcase |
+|---|---|---|
+| **Your agent as tutor** | An AI agent on the same PC reads the open question from `GET /api/current.md` and explains it. The [tutor skill](docs/skills/examtrainer-tutor/SKILL.md) (in German) tells it how: translate, name the signal words, explain why each distractor is wrong | Works with any agent that can read a local address |
+| **No spoilers** | In an exam simulation the API leaves out the solution, so an agent cannot give it away by accident | Works |
+| **Explain it yourself** | You type or dictate why you chose an answer; an agent judges correctness and depth, and you can ask back | The page and rating store are included; sending to a desktop chat needs the Lab's bridge |
+| **Voice input** | A recording is transcribed by a provider of your choice | Works with your own key |
+| **Read-aloud** | Question and solution are read by an AI voice through readFREE | Buttons only; the bridge is in the Lab |
+| **AI-written questions** | The practice pack was written by AI from public Microsoft Learn topics and is checked by a schema validator | Included |
+
+Try the tutor interface: start the app, open a question in learn mode, then run
+
+```bash
+curl http://127.0.0.1:4173/api/current.md
+```
 
 ## Content and attribution
 

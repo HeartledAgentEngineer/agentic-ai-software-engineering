@@ -9,10 +9,10 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from master_schalter import (assistent, besitz, chat_register, chat_zuordnung, fenster_modell as fm, paare,
+from orbitdesk import (assistent, besitz, chat_register, chat_zuordnung, fenster_modell as fm, paare,
                              postfach, protokoll, status)
-from master_schalter import assistent_vorgaenge as av
-from master_schalter.fenster_modell import Auswahl, ChatEintrag, ChatInfo
+from orbitdesk import assistent_vorgaenge as av
+from orbitdesk.fenster_modell import Auswahl, ChatEintrag, ChatInfo
 
 THEMA = "engineering"
 K_ALT = "GEHEIM-ALT-4711"
@@ -23,7 +23,7 @@ JETZT = datetime(2026, 10, 25, 12, 0, 0, tzinfo=timezone.utc)
 
 @pytest.fixture(autouse=True)
 def _codex_attrappe(tmp_path, monkeypatch):
-    monkeypatch.setenv("MASTER_SCHALTER_CODEX", str(tmp_path / "codex-attrappe.exe"))
+    monkeypatch.setenv("ORBITDESK_CODEX", str(tmp_path / "codex-attrappe.exe"))
 
 
 def _v(phase, ziel="hermes", von="claude", ident="v-1", zeit=JETZT, thema=THEMA, **extra):
@@ -156,7 +156,7 @@ def test_vorgang_zeilen_offene_zuerst_dann_hoechstens_zehn_abgeschlossene():
 
 def test_vorgang_zeile_richtung_phase_und_knoepfe():
     abbrechbar = fm.vorgang_zeile(_v("abgabe_angefragt", von="codex", ziel="claude"), JETZT)
-    assert abbrechbar.richtung == "Codex → Claude" and abbrechbar.phase == "Abgabe angefragt"
+    assert abbrechbar.richtung == "Codex → Claude Code" and abbrechbar.phase == "Abgabe angefragt"
     assert abbrechbar.offen and abbrechbar.kann_abbrechen
     spaeter = fm.vorgang_zeile(_v("im_postfach", ziel="claude"), JETZT)
     assert spaeter.offen and not spaeter.kann_abbrechen
@@ -177,9 +177,9 @@ def test_protokoll_klartext_uebersetzt_ablauf_ohne_kennungen(umgebung):
     zeilen = fm.protokoll_zeilen(protokoll.lesen(), JETZT)
 
     assert len(zeilen) == 6
-    assert zeilen[-1].endswith("engineering: Wechsel angelegt: Claude → Hermes")      # ältester Eintrag unten
+    assert zeilen[-1].endswith("engineering: Wechsel angelegt: Claude Code → Hermes")      # ältester Eintrag unten
     text = "\n".join(zeilen)
-    for erwartet in ("Abgabe-Auftrag an Claude unterwegs", "Abgabe übersprungen: Frist abgelaufen",
+    for erwartet in ("Abgabe-Auftrag an Claude Code unterwegs", "Abgabe übersprungen: Frist abgelaufen",
                      "Rolle gesetzt: Hermes führt das Thema", "Nachricht liegt im Postfach des neuen Chats",
                      "Wechsel verworfen: von Hand abgebrochen"):
         assert erwartet in text
@@ -210,7 +210,7 @@ def test_protokoll_klartext_fortsetzen_fehler_nur_klasse():
 def test_echter_ablauf_ergibt_protokoll_klartext_ohne_titel_und_kennungen(umgebung):
     assistent.uebergeben(THEMA, "hermes", von_chat=assistent.ChatRef("claude", K_ALT), repo=umgebung.repo)
     text = "\n".join(fm.protokoll_zeilen(protokoll.lesen(), JETZT))
-    assert "Wechsel angelegt: Claude → Hermes" in text
+    assert "Wechsel angelegt: Claude Code → Hermes" in text
     assert K_ALT not in text and TITEL_ALT not in text
     assert av.lesen()[0].id not in text
 
@@ -273,7 +273,7 @@ def test_aufnehmen_themen_master_kopfzeile_und_automatik(umgebung):
     zeilen = {t.thema: t for t in snap.themen}
     assert zeilen[THEMA].master == "Hermes" and zeilen[THEMA].master_rolle == "hermes"
     assert zeilen[THEMA].kopf == "ja · vor 5 min" and zeilen[THEMA].automatik is True
-    assert zeilen["anderes-thema"].master == "Claude"            # fehlende Marke = Claude
+    assert zeilen["anderes-thema"].master == "Claude Code"            # fehlende Marke = Claude
     assert zeilen["anderes-thema"].kopf == "fehlt" and zeilen["anderes-thema"].automatik is False
     assert snap.hinweise == ()
 
@@ -372,7 +372,7 @@ def test_auswahl_pruefen_erlaubt_ohne_eintraege_und_vollstaendige_auswahl():
 def test_zusammenfassung_ist_eine_zeile():
     text = fm.zusammenfassung(_wahl(von=ALT_CLAUDE, nach=OHNE_NEU))
     assert "\n" not in text
-    assert text == ("Thema engineering: Claude → Hermes · alter Chat: Titel Alt · "
+    assert text == ("Thema engineering: Claude Code → Hermes · alter Chat: Titel Alt · "
                     "neuer Chat: ohne neuen Chat (nur Rolle)")
     assert "ohne alten Chat" in fm.zusammenfassung(_wahl(von=OHNE_ALT, nach=NEU_HERMES))
 

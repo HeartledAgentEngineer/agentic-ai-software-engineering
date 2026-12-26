@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from master_schalter import modelle, zustand
+from orbitdesk import modelle, zustand
 
 JETZT = datetime(2026, 10, 16, 12, 0, tzinfo=timezone.utc)
 KENNUNG = "master-schalter-testkennung"
@@ -26,10 +26,10 @@ KENNUNG = "master-schalter-testkennung"
 @pytest.fixture
 def daten(tmp_path, monkeypatch):
     ordner = tmp_path / "daten"
-    monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(ordner))
+    monkeypatch.setenv("ORBITDESK_DATEN", str(ordner))
     # Unabhängig von der echten Installation: feste Attrappen-Pfade (Transporte sind ohnehin Attrappen).
-    monkeypatch.setenv("MASTER_SCHALTER_CLAUDE_CLI", "C:/werkzeug/fake-cli.js")
-    monkeypatch.setenv("MASTER_SCHALTER_NODE", "C:/werkzeug/fake-node.exe")
+    monkeypatch.setenv("ORBITDESK_CLAUDE_CLI", "C:/werkzeug/fake-cli.js")
+    monkeypatch.setenv("ORBITDESK_NODE", "C:/werkzeug/fake-node.exe")
     return ordner
 
 
@@ -264,8 +264,9 @@ def test_fehlendes_programm_ist_eigene_kategorie(daten):
 
 
 def test_codex_ohne_programm_fragt_nichts_ab(daten, monkeypatch, tmp_path):
-    monkeypatch.delenv("MASTER_SCHALTER_CODEX", raising=False)
+    monkeypatch.delenv("ORBITDESK_CODEX", raising=False)
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "appdata-leer"))
+    monkeypatch.setattr("shutil.which", lambda *a, **k: None)      # sonst zählt unter Linux ein Codex im Suchpfad
     aufrufe = []
 
     k = modelle.aktualisieren("codex", transport=lambda *a: aufrufe.append(a) or _ausgang(b""), jetzt=JETZT)
@@ -552,7 +553,7 @@ def test_alle_aktualisieren_gibt_restbudget_und_teilstatus(daten):
 # --- Aufrufe: Argumente, Umgebung, Anfrage -----------------------------------
 
 def test_codex_aufruf_argumente_und_bereinigte_umgebung(daten, monkeypatch):
-    monkeypatch.setenv("MASTER_SCHALTER_CODEX", "C:/werkzeuge/codex.exe")
+    monkeypatch.setenv("ORBITDESK_CODEX", "C:/werkzeuge/codex.exe")
     monkeypatch.setenv("OPENAI_API_KEY", "GEHEIM")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "GEHEIM")
     gesehen = []
@@ -577,8 +578,8 @@ def test_claude_aufruf_argumente_umgebung_und_anfrage(daten, monkeypatch, tmp_pa
     node = tmp_path / "node.exe"
     cli.write_text("x", encoding="utf-8")
     node.write_text("x", encoding="utf-8")
-    monkeypatch.setenv("MASTER_SCHALTER_CLAUDE_CLI", str(cli))
-    monkeypatch.setenv("MASTER_SCHALTER_NODE", str(node))
+    monkeypatch.setenv("ORBITDESK_CLAUDE_CLI", str(cli))
+    monkeypatch.setenv("ORBITDESK_NODE", str(node))
     for name in ("OPENROUTER_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY"):
         monkeypatch.setenv(name, "GEHEIM")
     gesehen = []
@@ -609,8 +610,8 @@ def test_claude_aufruf_argumente_umgebung_und_anfrage(daten, monkeypatch, tmp_pa
 
 
 def test_claude_ohne_programm_meldet_fehler(daten, monkeypatch, tmp_path):
-    monkeypatch.delenv("MASTER_SCHALTER_CLAUDE_CLI", raising=False)
-    monkeypatch.delenv("MASTER_SCHALTER_NODE", raising=False)
+    monkeypatch.delenv("ORBITDESK_CLAUDE_CLI", raising=False)
+    monkeypatch.delenv("ORBITDESK_NODE", raising=False)
     monkeypatch.setenv("APPDATA", str(tmp_path / "appdata-leer"))
     monkeypatch.setattr(modelle.Path, "home", classmethod(lambda cls: tmp_path / "heim-leer"))
     aufrufe = []
@@ -622,8 +623,8 @@ def test_claude_ohne_programm_meldet_fehler(daten, monkeypatch, tmp_path):
 
 
 def test_claude_programm_findet_npm_layout(monkeypatch, tmp_path):
-    monkeypatch.delenv("MASTER_SCHALTER_CLAUDE_CLI", raising=False)
-    monkeypatch.delenv("MASTER_SCHALTER_NODE", raising=False)
+    monkeypatch.delenv("ORBITDESK_CLAUDE_CLI", raising=False)
+    monkeypatch.delenv("ORBITDESK_NODE", raising=False)
     appdata = tmp_path / "AppData" / "Roaming"
     monkeypatch.setenv("APPDATA", str(appdata))
     cli = appdata / "npm" / "node_modules" / "@anthropic-ai" / "claude-code" / "cli.js"
@@ -634,15 +635,15 @@ def test_claude_programm_findet_npm_layout(monkeypatch, tmp_path):
 
     assert modelle.claude_programm() == (str(node), str(cli))
 
-    monkeypatch.setenv("MASTER_SCHALTER_CLAUDE_CLI", str(tmp_path / "eigene.js"))
-    monkeypatch.setenv("MASTER_SCHALTER_NODE", str(tmp_path / "eigener_node.exe"))
+    monkeypatch.setenv("ORBITDESK_CLAUDE_CLI", str(tmp_path / "eigene.js"))
+    monkeypatch.setenv("ORBITDESK_NODE", str(tmp_path / "eigener_node.exe"))
     assert modelle.claude_programm() == (str(tmp_path / "eigener_node.exe"), str(tmp_path / "eigene.js"))
 
 
 def test_claude_programm_findet_natives_programm(daten, monkeypatch, tmp_path):
     """npm-Paket ohne cli.js (ab 2.1.3xx): das native bin/claude.exe wird direkt aufgerufen."""
-    monkeypatch.delenv("MASTER_SCHALTER_CLAUDE_CLI", raising=False)
-    monkeypatch.delenv("MASTER_SCHALTER_NODE", raising=False)
+    monkeypatch.delenv("ORBITDESK_CLAUDE_CLI", raising=False)
+    monkeypatch.delenv("ORBITDESK_NODE", raising=False)
     appdata = tmp_path / "AppData" / "Roaming"
     monkeypatch.setenv("APPDATA", str(appdata))
     monkeypatch.setattr(modelle.Path, "home", classmethod(lambda cls: tmp_path / "heim-leer"))
@@ -660,8 +661,8 @@ def test_claude_programm_findet_natives_programm(daten, monkeypatch, tmp_path):
 
 def test_claude_programm_alte_cli_js_ohne_node_faellt_auf_nativ_zurueck(monkeypatch, tmp_path):
     """Liegt noch ein altes cli.js herum, aber kein Node, gilt das native Programm (Prüfung v0.4.1 R1)."""
-    monkeypatch.delenv("MASTER_SCHALTER_CLAUDE_CLI", raising=False)
-    monkeypatch.delenv("MASTER_SCHALTER_NODE", raising=False)
+    monkeypatch.delenv("ORBITDESK_CLAUDE_CLI", raising=False)
+    monkeypatch.delenv("ORBITDESK_NODE", raising=False)
     monkeypatch.setattr(modelle.shutil, "which", lambda name: None)
     monkeypatch.setattr(modelle.Path, "home", classmethod(lambda cls: tmp_path / "heim-leer"))
     appdata = tmp_path / "AppData" / "Roaming"
@@ -675,8 +676,8 @@ def test_claude_programm_alte_cli_js_ohne_node_faellt_auf_nativ_zurueck(monkeypa
 
 
 def test_claude_programm_findet_nativ_im_heimordner(monkeypatch, tmp_path):
-    monkeypatch.delenv("MASTER_SCHALTER_CLAUDE_CLI", raising=False)
-    monkeypatch.delenv("MASTER_SCHALTER_NODE", raising=False)
+    monkeypatch.delenv("ORBITDESK_CLAUDE_CLI", raising=False)
+    monkeypatch.delenv("ORBITDESK_NODE", raising=False)
     monkeypatch.setattr(modelle.Path, "home", classmethod(lambda cls: tmp_path / "heim-leer"))
     heim_nativ = tmp_path / "heim-leer" / ".local" / "bin" / "claude.exe"
     heim_nativ.parent.mkdir(parents=True)
@@ -795,7 +796,7 @@ def test_fehlgeschlagene_bereinigung_ist_sichtbarer_fehler(daten, tmp_path, monk
                      "time.sleep(60)\n")
     monkeypatch.setattr(modelle, "_taskkill", lambda pid: None)
     monkeypatch.setattr(modelle, "BEREINIGUNG_SEKUNDEN", 0.3)
-    monkeypatch.setenv("MASTER_SCHALTER_CODEX", "C:/werkzeug/fake-codex.exe")
+    monkeypatch.setenv("ORBITDESK_CODEX", "C:/werkzeug/fake-codex.exe")
 
     def transport(liste, umgebung, eingabe, frist):
         return modelle.codex_transport([sys.executable, haengt], dict(umgebung), b"", frist)
@@ -844,8 +845,8 @@ def test_ungueltige_protokollantwort_bei_laufendem_prozess_bereinigt_baum(daten,
     node = tmp_path / "node.exe"
     for pfad in (cli, node):
         pfad.write_text("x", encoding="utf-8")
-    monkeypatch.setenv("MASTER_SCHALTER_CLAUDE_CLI", str(cli))
-    monkeypatch.setenv("MASTER_SCHALTER_NODE", str(node))
+    monkeypatch.setenv("ORBITDESK_CLAUDE_CLI", str(cli))
+    monkeypatch.setenv("ORBITDESK_NODE", str(node))
     gesehen = []
     echt = modelle._taskkill_argv
 
@@ -886,9 +887,9 @@ def test_haengender_anbieter_bleibt_im_gesamtbudget(daten, tmp_path, monkeypatch
     monkeypatch.setattr(modelle, "_taskkill", lambda pid: None)      # Kill wirkt nicht
     monkeypatch.setattr(modelle, "BEREINIGUNG_SEKUNDEN", 0.6)
     monkeypatch.setattr(modelle, "PIPE_SEKUNDEN", 0.2)
-    monkeypatch.setenv("MASTER_SCHALTER_CLAUDE_CLI", "C:/werkzeug/fake-cli.js")
-    monkeypatch.setenv("MASTER_SCHALTER_NODE", "C:/werkzeug/fake-node.exe")
-    monkeypatch.setenv("MASTER_SCHALTER_CODEX", "C:/werkzeug/fake-codex.exe")
+    monkeypatch.setenv("ORBITDESK_CLAUDE_CLI", "C:/werkzeug/fake-cli.js")
+    monkeypatch.setenv("ORBITDESK_NODE", "C:/werkzeug/fake-node.exe")
+    monkeypatch.setenv("ORBITDESK_CODEX", "C:/werkzeug/fake-codex.exe")
     frist = 1.5
 
     def claude_t(liste, umgebung, eingabe, frist):

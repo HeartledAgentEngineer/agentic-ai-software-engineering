@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from master_schalter import alle, anzeige, automatik, cli, kurz, modi, paare, pruefer_wahl, signale
+from orbitdesk import alle, anzeige, automatik, cli, kurz, modi, paare, pruefer_wahl, signale
 
 THEMA = "engineering"
 SRC = Path(pruefer_wahl.__file__).resolve().parent
@@ -143,7 +143,7 @@ def test_status_kaputte_datei_zeigt_fragezeichen_und_hinweis(umgebung):
 # --- Automatik schreibt pruefer.json nie ---------------------------------------------------------------------------------
 
 def test_kein_automatikpfad_ruft_den_setter(umgebung):
-    erlaubt = {"pruefer_wahl.py", "cli.py", "uebersicht_modell.py"}
+    erlaubt = {"pruefer_wahl.py", "cli.py", "uebersicht_modell.py", "orbi_planer.py"}   # orbi_planer: nur nach gesprochenem Ja
     for quelle in SRC.glob("*.py"):
         if quelle.name in erlaubt:
             continue
@@ -168,7 +168,7 @@ def test_sammelaktionen_und_umschalten_beruehren_die_datei_nicht(umgebung):
     (True, True, "kontingent", "wirksam", "Auto an (wirksam)"),
     (False, True, "kontingent", "wartet", "Freigabe an – wirkt nicht: Hauptschalter aus"),
     (True, True, "hermes", "wartet", "Freigabe an – wirkt nicht: fester Master Hermes"),
-    (True, True, "claude", "wartet", "Freigabe an – wirkt nicht: fester Master Claude"),
+    (True, True, "claude", "wartet", "Freigabe an – wirkt nicht: fester Master Claude Code"),
     (False, True, "codex", "wartet", "Freigabe an – wirkt nicht: Hauptschalter aus, fester Master Codex"),
     (True, False, "kontingent", "aus", "Freigabe aus"),
     (False, False, "hermes", "aus", "Freigabe aus"),

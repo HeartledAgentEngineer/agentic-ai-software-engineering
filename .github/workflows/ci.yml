@@ -73,7 +73,7 @@ jobs:
           - name: orbitdesk
             os: windows-latest
             dir: projects/orbitdesk
-            install: pip install -e ".[leiste,dev]"
+            install: pip install -e ".[leiste,dev]" "httpx>=0.27.0"
             test: python -m pytest -q
             coverage_floor: 88
           - name: typefree

@@ -9,8 +9,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from master_schalter import assistent_vorgaenge as av
-from master_schalter import besitz, modi
+from orbitdesk import assistent_vorgaenge as av
+from orbitdesk import besitz, modi
 
 THEMA = "engineering"
 ANDERES = "anderes-thema"
@@ -261,6 +261,17 @@ def test_quittieren_neu_setzt_bestaetigt(umgebung):
     assert av.finden("v-1").phase == "bestaetigt"
 
 
+@pytest.mark.parametrize("ziel", ["hermes", "agy", "claude"])
+def test_quittieren_neu_schreibt_bestaetigt_ins_protokoll(umgebung, ziel):
+    """#345: Die Quittung des Zielchats muss im Protokoll stehen, sonst fehlt der Beleg der Übergabe."""
+    from orbitdesk import protokoll
+    _uebergeben(umgebung, ziel=ziel)
+    av.quittieren("v-1", "neu", umgebung.repo)
+    eintrag = protokoll.lesen()[-1]
+    assert (eintrag["vorgang"], eintrag["thema"], eintrag["entscheidung"], eintrag["grund"]) == \
+        ("v-1", THEMA, "bestaetigt", "Quittung des Zielchats")
+
+
 @pytest.mark.parametrize("phase", ["abgabe_sende", "abgabe_angefragt", "abgabe_unklar"])
 def test_quittieren_abgabe_ist_in_jeder_offenen_abgabephase_gueltig(umgebung, phase):
     umgebung.marke_setzen("claude 2026-10-20T10:00:00+00:00")
@@ -504,7 +515,7 @@ def test_wechsel_blockierend_und_ueberholbar_ueberschneiden_sich_nicht(umgebung)
 @pytest.mark.parametrize("phase", ["vorbereitet", "abgabe_sende", "abgabe_angefragt", "abgabe_unklar",
                                    "abgabe_fehler", "abgegeben", "abgabe_uebersprungen"])
 def test_abbrechen_verwirft_vor_rolle_gesetzt_und_protokolliert(umgebung, phase):
-    from master_schalter import protokoll
+    from orbitdesk import protokoll
     umgebung.vorbereiten("v-1", phase=phase)
     umgebung.vorbereiten("v-2", phase=phase)
 
@@ -527,7 +538,7 @@ def test_abbrechbare_phasen_sind_genau_die_blockierenden_vor_rolle_gesetzt():
 @pytest.mark.parametrize("phase", ["rolle_gesetzt", "sende", "gesendet", "im_postfach", "im_chat", "fehler",
                                    "unklar", "bestaetigt", "verworfen"])
 def test_abbrechen_ab_rolle_gesetzt_lehnt_ab_und_aendert_nichts(umgebung, phase):
-    from master_schalter import protokoll
+    from orbitdesk import protokoll
     umgebung.vorbereiten("v-1", phase=phase)
     vorher = av.datei().read_text(encoding="utf-8")
 
@@ -563,7 +574,7 @@ def test_abbrechen_ist_vergleich_und_setzen_gegen_einen_schnelleren_takt(umgebun
 
 
 def test_abbrechen_bei_belegter_themensperre_meldet_ohne_aenderung(umgebung):
-    from master_schalter import zustand
+    from orbitdesk import zustand
     umgebung.vorbereiten("v-1", phase="abgabe_angefragt")
     with zustand.thema_sperre(THEMA, blockierend=True, frist=1.0) as frei:
         assert frei
@@ -573,7 +584,7 @@ def test_abbrechen_bei_belegter_themensperre_meldet_ohne_aenderung(umgebung):
 
 
 def test_abgebrochener_vorgang_wird_von_fortsetzen_nicht_mehr_angefasst(umgebung):
-    from master_schalter import assistent
+    from orbitdesk import assistent
     umgebung.marke_setzen("claude 2026-10-20T10:00:00+00:00")
     umgebung.vorbereiten("v-1", phase="abgegeben")
     av.abbrechen("v-1")

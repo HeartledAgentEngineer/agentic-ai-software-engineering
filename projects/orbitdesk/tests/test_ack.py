@@ -1,20 +1,21 @@
 """Tests für die ACK-Prüfung: nur Assistentenantworten des Zielchats zählen."""
 import json
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
 
 import pytest
 
-from master_schalter import ack
+from orbitdesk import ack
 
-THREAD = "01a12557-3bb3-7171-a021-53e6ac879534"
-ANDERER = "01a0a68e-5041-7610-a528-38d42f66bed3"
+THREAD = "016bccde-1234-7000-8000-000000000001"
+ANDERER = "016accde-1234-7000-8000-000000000001"
 ID = "engineering@4102444800"
 SENDUNG = datetime(2026, 10, 15, 12, 0, tzinfo=timezone.utc)
 
 
 @pytest.fixture
 def ordner(tmp_path, monkeypatch):
-    monkeypatch.setenv("MASTER_SCHALTER_CODEX_SESSIONS", str(tmp_path / "codex"))
+    monkeypatch.setenv("ORBITDESK_CODEX_SESSIONS", str(tmp_path / "codex"))
     return tmp_path / "codex"
 
 
@@ -91,3 +92,47 @@ def test_rollout_dateien_nur_des_zielchats(ordner):
     _antwort(f"ACK {ID}", thread=ANDERER)
     assert [p.name for p in ack.rollout_dateien(THREAD, ordner)] == \
         [f"rollout-2026-10-15T12-00-00-{THREAD}.jsonl"]
+
+
+def test_aktivierungsnachweis_nur_fuer_exakten_prompt_im_gebundenen_thread(ordner):
+    prompt = f"Übernimm den Auftrag und bestätige mit ACK {ID}"
+    digest = sha256(prompt.encode("utf-8")).hexdigest()
+    _antwort(prompt, rolle="assistant", zeit=SENDUNG)
+    _antwort(prompt, rolle="user", zeit=SENDUNG - timedelta(seconds=1))
+    _antwort(prompt, rolle="user", thread=ANDERER, zeit=SENDUNG)
+    _antwort(prompt + "?", rolle="user", zeit=SENDUNG)
+    assert ack.aktivierungszeiten(ID, THREAD, SENDUNG, digest, ordner=ordner) == (None, None, None)
+
+    zeit = SENDUNG + timedelta(seconds=10)
+    _antwort(f"  {prompt}\n", art="user_message", rolle=None, zeit=zeit)
+    assert ack.aktivierungszeiten(ID, THREAD, SENDUNG, digest, ordner=ordner) == (zeit, None, None)
+
+
+def test_arbeitsbeginn_braucht_antwort_nach_quittung(ordner):
+    digest = sha256(b"Auftrag").hexdigest()
+    _antwort("Auftrag", rolle="user", zeit=SENDUNG)
+    _antwort(f"START {ID}", zeit=SENDUNG + timedelta(seconds=1))
+    quittung = SENDUNG + timedelta(seconds=2)
+    _antwort(f"ACK {ID}\nUebernommen.", zeit=quittung)
+    _antwort(f"START {ID} extra")
+    _antwort(f"START {ID}", rolle="user")
+    _antwort(f"START {ID}", thread=ANDERER)
+    assert ack.aktivierungszeiten(ID, THREAD, SENDUNG, digest, ordner=ordner) == (SENDUNG, quittung, None)
+
+    start = SENDUNG + timedelta(minutes=2)
+    _antwort(f"START {ID}\nIch bearbeite den nächsten Schritt.", zeit=start, art="event_msg")
+    assert ack.aktivierungszeiten(ID, THREAD, SENDUNG, digest, ordner=ordner) == (SENDUNG, quittung, start)
+
+
+def test_aktivierungszeiten_liefern_fruehesten_beleg_ueber_alle_dateien(ordner):
+    digest = sha256(b"Auftrag").hexdigest()
+    _antwort("Auftrag", rolle="user", zeit=SENDUNG)
+    _antwort(f"ACK {ID}", zeit=SENDUNG + timedelta(seconds=4))
+    frueher = SENDUNG + timedelta(seconds=2)
+    fruehe_datei = _antwort(f"ACK {ID}", zeit=frueher)
+    spaet = fruehe_datei.with_name(f"rollout-2026-10-15T12-01-00-{THREAD}.jsonl")
+    with spaet.open("w", encoding="utf-8") as datei:
+        datei.write("kaputte Zeile\n" + fruehe_datei.read_text(encoding="utf-8").splitlines()[-1] + "\n")
+    inhalt = fruehe_datei.read_text(encoding="utf-8").splitlines()
+    fruehe_datei.write_text("\n".join(inhalt[:-1]) + "\n", encoding="utf-8")
+    assert ack.aktivierungszeiten(ID, THREAD, SENDUNG, digest, ordner=ordner) == (SENDUNG, frueher, None)

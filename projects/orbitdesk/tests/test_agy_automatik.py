@@ -6,16 +6,15 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from master_schalter import (agy_automatik, agy_senden, anzeige, assistent_vorgaenge as av, automatik,
-                             besitz, chat_zuordnung, modi, paare, postfach, pruefer_wahl, signale)
-from master_schalter import uebersicht_modell as um
-from master_schalter.uebersicht_entwurf import EntwurfsVerwaltung, EntwurfFehler
+from orbitdesk import (agy_automatik, agy_senden, anzeige, automatik,
+                             besitz, chat_zuordnung, modi, paare, postfach, signale)
+from orbitdesk import uebersicht_modell as um
 
 JETZT = datetime(2026, 10, 29, 15, 0, tzinfo=timezone.utc)
 ENDE_CODEX = JETZT + timedelta(hours=3)
 ENDE_CLAUDE = JETZT + timedelta(days=3)
-THREAD_A = "019a2de5-bb88-71d2-8522-91ba62a9f4b2"
-THREAD_B = "019a061c-10ee-7252-a98c-28706e7de957"
+THREAD_A = "015accde-1234-7000-8000-000000000000"
+THREAD_B = "015abcde-1234-7000-8000-000000000000"
 NEUER_AGY_A = "aaaaaaaa-1111-4111-8111-111111111111"
 NEUER_AGY_B = "bbbbbbbb-2222-4222-8222-222222222222"
 
@@ -24,9 +23,9 @@ NEUER_AGY_B = "bbbbbbbb-2222-4222-8222-222222222222"
 def umgebung(tmp_path, monkeypatch):
     repo = tmp_path / "repo"
     (repo / ".git").mkdir(parents=True)
-    monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(tmp_path / "daten"))
-    monkeypatch.setenv("MASTER_SCHALTER_CODEX_SESSIONS", str(tmp_path / "codex"))
-    monkeypatch.setenv("MASTER_SCHALTER_REPO", str(repo))
+    monkeypatch.setenv("ORBITDESK_DATEN", str(tmp_path / "daten"))
+    monkeypatch.setenv("ORBITDESK_CODEX_SESSIONS", str(tmp_path / "codex"))
+    monkeypatch.setenv("ORBITDESK_REPO", str(repo))
     return repo
 
 
@@ -95,20 +94,21 @@ def test_neues_gespraech_und_nachricht_senden_ueber_attrappe(umgebung):
     assert kennung == NEUER_AGY_A
     assert "--title=Thema: personal-ai-agent" in aufrufe[0]
 
-    erg = agy_senden.nachricht_senden(NEUER_AGY_A, "Übernahme bereit", titel="Master-Schalter", lauf=lauf)
+    erg = agy_senden.nachricht_senden(NEUER_AGY_A, "Übernahme bereit", titel="OrbitDesk", lauf=lauf)
     assert erg == "ok"
     assert aufrufe[1][:3] == ["agentapi", "send-message", "--title"]
 
 
 # --- agy_automatik ----------------------------------------------------------------------
 
-def test_codex_limit_uebergibt_alle_aktiven_codex_themen_und_legt_neue_agy_chats_an(umgebung):
-    _codex_thema_anlegen(umgebung, "personal-ai-agent", THREAD_A, master_profil="codex", aktiv=True)
+def test_codex_limit_uebergibt_nur_kontingent_themen_und_schuetzt_feste_und_sensible(umgebung):
+    _codex_thema_anlegen(umgebung, "personal-ai-agent", THREAD_A, master_profil="kontingent", aktiv=True)
+    _codex_thema_anlegen(umgebung, "fest-codex", "015accde-1234-7000-8000-000000000001", master_profil="codex", aktiv=True)
     _codex_thema_anlegen(umgebung, "typefree", THREAD_B, master_profil="kontingent", aktiv=True)
     anzeige.automatik_setzen(True)
 
     angelegt: list[str] = []
-    karten = {"personal-ai-agent": NEUER_AGY_A, "typefree": NEUER_AGY_B}
+    karten = {"typefree": NEUER_AGY_B}
 
     def chat_anlegen(thema: str, laufend: str) -> str | None:
         angelegt.append(thema)
@@ -123,23 +123,21 @@ def test_codex_limit_uebergibt_alle_aktiven_codex_themen_und_legt_neue_agy_chats
         chat_anlegen=chat_anlegen,
     )
 
-    assert [s.thema for s in staende] == ["personal-ai-agent", "typefree"]
+    # Sensibles Thema (`personal-ai-agent`) und fester Codex-Master (`fest-codex`) bleiben geschützt (#106/#209)
+    assert [s.thema for s in staende] == ["typefree"]
     assert all(s.phase == "im_postfach" for s in staende)
-    assert angelegt == ["personal-ai-agent", "typefree"]
+    assert angelegt == ["typefree"]
 
     # Zuordnung in zuordnung.json hinterlegt
     zuordnung = chat_zuordnung.zuordnung_lesen()
-    assert zuordnung[f"agy:{NEUER_AGY_A}"] == "personal-ai-agent"
     assert zuordnung[f"agy:{NEUER_AGY_B}"] == "typefree"
 
-    # Besitz und Profil stehen auf agy, Nachrichten liegen im Postfach
-    for thema, chat_id in karten.items():
-        marke = besitz.lesen(besitz.pfad(umgebung, paare.laufend_bilden(thema)))
-        assert besitz.besitzer(marke) == "agy"
-        assert modi.profil(thema).master == "agy"
-        nachrichten = postfach.abholen("agy", chat_id, repo=umgebung)
-        assert len(nachrichten) == 1
-        assert thema in nachrichten[0].text
+    # Besitz steht auf agy, Nachricht liegt im Postfach
+    marke = besitz.lesen(besitz.pfad(umgebung, paare.laufend_bilden("typefree")))
+    assert besitz.besitzer(marke) == "agy"
+    nachrichten = postfach.abholen("agy", NEUER_AGY_B, repo=umgebung)
+    assert len(nachrichten) == 1
+    assert "typefree" in nachrichten[0].text
 
     # Zweiter Lauf im selben Limitfenster löst nichts erneut aus
     zweiter = agy_automatik.lauf(
@@ -151,12 +149,12 @@ def test_codex_limit_uebergibt_alle_aktiven_codex_themen_und_legt_neue_agy_chats
         chat_anlegen=chat_anlegen,
     )
     assert zweiter == []
-    assert len(angelegt) == 2
+    assert len(angelegt) == 1
 
 
 def test_vorhandener_agy_chat_wird_wiederverwendet_ohne_neuanlage(umgebung):
-    _codex_thema_anlegen(umgebung, "personal-ai-agent", THREAD_A, master_profil="codex", aktiv=True)
-    chat_zuordnung.bestaetigen("agy", NEUER_AGY_A, "personal-ai-agent")
+    _codex_thema_anlegen(umgebung, "orbitdesk", THREAD_A, master_profil="kontingent", aktiv=True)
+    chat_zuordnung.bestaetigen("agy", NEUER_AGY_A, "orbitdesk")
 
     def darf_nicht_anlegen(*_a):
         raise AssertionError("Chat existiert bereits in zuordnung.json")
@@ -170,12 +168,12 @@ def test_vorhandener_agy_chat_wird_wiederverwendet_ohne_neuanlage(umgebung):
         chat_anlegen=darf_nicht_anlegen,
     )
     assert len(staende) == 1
-    assert staende[0].thema == "personal-ai-agent"
+    assert staende[0].thema == "orbitdesk"
     assert staende[0].phase == "im_postfach"
 
 
 def test_fehlgeschlagene_chat_anlage_vermerkt_ausloeser_nicht_und_erlaubt_wiederholung(umgebung):
-    _codex_thema_anlegen(umgebung, "personal-ai-agent", THREAD_A, master_profil="codex", aktiv=True)
+    _codex_thema_anlegen(umgebung, "orbitdesk", THREAD_A, master_profil="kontingent", aktiv=True)
 
     staende = agy_automatik.lauf(
         JETZT,
@@ -200,46 +198,13 @@ def test_fehlgeschlagene_chat_anlage_vermerkt_ausloeser_nicht_und_erlaubt_wieder
     assert len(staende_2) == 1 and staende_2[0].phase == "im_postfach"
 
 
-# --- Entwurf & Modellliste für agy ------------------------------------------------------
+# --- Modellliste für agy ------------------------------------------------------
 
-def test_agy_ausfuehrer_nutzt_standardmodell_und_entwurf_uebernehmen_speichert(umgebung):
-    _codex_thema_anlegen(umgebung, "personal-ai-agent", THREAD_A, master_profil="kontingent", aktiv=True)
+
+def test_agy_ausfuehrer_bekommt_die_antigravity_modellliste():
     zeile = um.ThemaZeile(
-        thema="personal-ai-agent",
-        master="nach Kontingent",
-        besitz="codex",
-        pruefer="Automatisch",
-        ausfuehrer="Claude",
-        auto="An",
-        master_wert="kontingent",
-        worker_wert="claude",
-        pruefer_wert="automatisch",
-        paar_aktiv=True,
-        modell_wert="claude-a",
-    )
-    snap = um.Uebersicht(
-        zeit="15:00", lage="3", lage_text="Lage 3", automatik=True, schwelle=95,
-        abos=(), themen=(zeile,), wartet=(), sitzungen=(), hinweise=(), repo=umgebung,
-        schreiben=True, schreib_hinweis="",
-        kataloge=(um.KatalogAnsicht("claude", True, (("claude-a", "Claude A"),)),),
-        wechsel_themen=(), wechsel_pruefbar=True,
-    )
-    verwaltung = EntwurfsVerwaltung(snap)
-    verwaltung.waehlen("personal-ai-agent", "ausfuehrer", "agy")
-    verwaltung.waehlen("personal-ai-agent", "pruefer", "hermes")
-    assert verwaltung.zeile("personal-ai-agent").worker_wert == "agy"
-    assert verwaltung.zeile("personal-ai-agent").modell_wert is None
-
-    ml = um.modell_liste(verwaltung.zeile("personal-ai-agent"), snap.kataloge)
-    assert ml.gesperrt is True and ml.aktuell == um.STANDARD_MODELL
-
-    with pytest.raises(EntwurfFehler, match="Antigravity verwendet den Standard"):
-        verwaltung.waehlen("personal-ai-agent", "modell", "claude-a")
-
-    zurueckgesetzt: list[str] = []
-    aktion = um.entwurf_uebernehmen_aktion(snap, verwaltung.aenderungen(), nach_thema=zurueckgesetzt.append)
-    ergebnis = aktion.ausfuehren()
-    assert ergebnis.ok is True
-    assert zurueckgesetzt == ["personal-ai-agent"]
-    assert modi.profil("personal-ai-agent") == modi.Profil("kontingent", "agy", None)
-    assert pruefer_wahl.wahl("personal-ai-agent") == "hermes"
+        thema="orbitdesk", master="nach Kontingent", besitz="codex", pruefer="Automatisch", ausfuehrer="Antigravity",
+        auto="An", master_wert="kontingent", worker_wert="agy", pruefer_wert="automatisch", paar_aktiv=True, modell_wert=None)
+    ml = um.modell_liste(zeile, ())
+    assert ml.gesperrt is False and ml.aktuell == um.STANDARD_MODELL
+    assert any(wert == "gemini-4-neon-high" for _, wert in ml.eintraege)

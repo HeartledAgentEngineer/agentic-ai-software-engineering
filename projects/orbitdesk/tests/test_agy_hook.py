@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from master_schalter import agy_hook, assistent_vorgaenge as av, paare, postfach, signale, status
+from orbitdesk import agy_hook, assistent_vorgaenge as av, paare, postfach, signale, status
 
 THEMA = "engineering"
 LAUFEND = paare.laufend_bilden(THEMA)
@@ -94,7 +94,7 @@ def test_liegende_nachricht_wird_als_systemnachricht_eingespielt(umgebung, capsy
 
     assert rueckgabe == 0
     zeilen = _nachricht(ausgabe).split("\n")
-    assert zeilen[0] == agy_hook.EINLEITUNG == "Nachricht des Master-Schalters:"
+    assert zeilen[0] == agy_hook.EINLEITUNG == "Nachricht von OrbitDesk:"
     assert zeilen[1:] == [postfach.text("neu", THEMA, LAUFEND, "v-1")]
     assert _dateien() == []                                                   # Postfach leer
     assert (postfach.ordner("agy", KENNUNG) / "erledigt" / "v-1_neu.json").exists()
@@ -284,9 +284,9 @@ def _test_umgebung():
 
 
 def test_aufruf_als_modul_mit_umgebung_im_eigenen_prozess(umgebung, tmp_path):
-    """Antigravity ruft `python -m master_schalter.agy_hook EREIGNIS` auf: Rückgabe 0, Ausgabe auf stdout."""
+    """Antigravity ruft `python -m orbitdesk.agy_hook EREIGNIS` auf: Rückgabe 0, Ausgabe auf stdout."""
     _neu_einlegen(umgebung)
-    lauf = subprocess.run([sys.executable, "-m", "master_schalter.agy_hook", "PreInvocation"],
+    lauf = subprocess.run([sys.executable, "-m", "orbitdesk.agy_hook", "PreInvocation"],
                           input=_ereignis(), capture_output=True, env=_test_umgebung(), timeout=60)
     assert lauf.returncode == 0
     assert lauf.stderr == b""
@@ -294,6 +294,6 @@ def test_aufruf_als_modul_mit_umgebung_im_eigenen_prozess(umgebung, tmp_path):
 
 
 def test_aufruf_als_modul_ohne_ereignisname_ergibt_exit_0(umgebung):
-    lauf = subprocess.run([sys.executable, "-m", "master_schalter.agy_hook"],
+    lauf = subprocess.run([sys.executable, "-m", "orbitdesk.agy_hook"],
                           input=b"kein json", capture_output=True, env=_test_umgebung(), timeout=60)
     assert lauf.returncode == 0 and lauf.stdout == b"" and lauf.stderr == b""

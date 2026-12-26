@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from master_schalter import alle, besitz, modi, paare, zustand
+from orbitdesk import alle, besitz, modi, paare, zustand
 
 A, B, C = "thema-a", "thema-b", "thema-c"
 
@@ -14,7 +14,7 @@ A, B, C = "thema-a", "thema-b", "thema-c"
 def _umgebung(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, themen=(A, B, C)) -> Path:
     daten = tmp_path / "daten"
     daten.mkdir()
-    monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(daten))
+    monkeypatch.setenv("ORBITDESK_DATEN", str(daten))
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / ".git").mkdir()
@@ -226,9 +226,9 @@ def test_belegte_sperre_aendert_nichts(tmp_path, monkeypatch):
 # --- Anbindung: CLI und `kurz` ------------------------------------------------------------
 
 def test_cli_alle_rundreise_und_kurz_zeile(tmp_path, monkeypatch, capsys):
-    from master_schalter import cli, kurz
+    from orbitdesk import cli, kurz
     repo = _umgebung(tmp_path, monkeypatch, themen=(A, B))
-    monkeypatch.setenv("MASTER_SCHALTER_REPO", str(repo))
+    monkeypatch.setenv("ORBITDESK_REPO", str(repo))
     modi.master_setzen(A, "claude", repo=repo)
     modi.master_setzen(B, "hermes", repo=repo)
 
@@ -244,9 +244,9 @@ def test_cli_alle_rundreise_und_kurz_zeile(tmp_path, monkeypatch, capsys):
 
 
 def test_cli_alle_exitcodes(tmp_path, monkeypatch, capsys):
-    from master_schalter import cli, kurz
+    from orbitdesk import cli, kurz
     repo = _umgebung(tmp_path, monkeypatch, themen=(A,))
-    monkeypatch.setenv("MASTER_SCHALTER_REPO", str(repo))
+    monkeypatch.setenv("ORBITDESK_REPO", str(repo))
     alle.merkdatei().write_text("kaputt", encoding="utf-8")
     assert cli.main(["alle", "zurueck"]) == 2
     assert "Nicht geändert" in capsys.readouterr().err
@@ -258,9 +258,9 @@ def test_cli_alle_exitcodes(tmp_path, monkeypatch, capsys):
 
 
 def test_merkdatei_mit_kaputter_kodierung_ist_ungueltig_statt_absturz(tmp_path, monkeypatch, capsys):
-    from master_schalter import cli, kurz
+    from orbitdesk import cli, kurz
     repo = _umgebung(tmp_path, monkeypatch, themen=(A,))
-    monkeypatch.setenv("MASTER_SCHALTER_REPO", str(repo))
+    monkeypatch.setenv("ORBITDESK_REPO", str(repo))
     alle.merkdatei().write_bytes(b'{"version": 1, "themen": {"thema-a": "\xff"}}')
     with pytest.raises(alle.MerkFehler, match="unlesbar"):
         alle.gemerkt()
@@ -269,6 +269,54 @@ def test_merkdatei_mit_kaputter_kodierung_ist_ungueltig_statt_absturz(tmp_path, 
 
 
 def test_kurz_gemerkt_zeile():
-    from master_schalter import kurz
+    from orbitdesk import kurz
     assert kurz.gemerkt_zeile(None) is None and kurz.gemerkt_zeile({}) is None
     assert kurz.gemerkt_zeile({"b": "codex", "a": "claude"}) == "Gemerkt für „alle zurueck“: a claude, b codex"
+
+
+def test_staende_synchronisieren(tmp_path, monkeypatch):
+    repo = _umgebung(tmp_path, monkeypatch, themen=(A, B))
+    bericht = alle.staende_synchronisieren(repo=repo)
+    assert len(bericht.zeilen) >= 5
+    assert "Multi-Harness-Sync abgeschlossen" in bericht.zeilen[0]
+    assert "Git Branch:" in bericht.zeilen[1]
+    assert "Aktive Themen" in bericht.zeilen[2]
+    assert any("Rollen:" in z for z in bericht.zeilen)
+    assert any("Verbraucht:" in z for z in bericht.zeilen)
+    assert any("Erkannte externe Chats:" in z for z in bericht.zeilen)
+
+
+def test_staendebericht_nennt_zustaendigkeit_und_neue_chats(tmp_path, monkeypatch):
+    """#417: Beide Zeilen riefen Funktionen auf, die es nicht gibt, und meldeten still „keine“ und „0 neu“."""
+    from orbitdesk import chat_discovery
+    repo = _umgebung(tmp_path, monkeypatch, themen=(A, B))
+    modi.master_setzen(A, "codex", repo=repo)
+    gefragt = []
+    monkeypatch.setattr(chat_discovery, "neue_themen_vorschlaege", lambda themen: gefragt.append(themen) or ["x", "y"])
+    zeilen = alle.staende_synchronisieren(repo=repo).zeilen
+    assert any(z.startswith("● Rollen:") and f"{A}: codex" in z and f"{B}: kontingent" in z for z in zeilen)
+    assert any("Erkannte externe Chats: 2 neu" in z for z in zeilen) and gefragt == [{A, B}]
+
+    def kaputt(themen):
+        raise OSError("weg")
+    monkeypatch.setattr(chat_discovery, "neue_themen_vorschlaege", kaputt)
+    from orbitdesk import chat_inspektor
+    monkeypatch.setattr(chat_inspektor, "ist_sensibles_thema", lambda thema: thema == B)
+    zeilen = alle.staende_synchronisieren(repo=repo).zeilen
+    rollen = next(z for z in zeilen if z.startswith("● Rollen:"))
+    assert B not in rollen and "1 sensible nicht einzeln genannt" in rollen
+    assert any("nicht lesbar (OSError)" in z for z in zeilen)
+
+
+def test_staendebericht_nennt_den_verbrauch_je_anbieter(tmp_path, monkeypatch):
+    """#419: Der Vergleich mit dem Titel „Claude“ traf nie; der Bericht zeigte nur Striche."""
+    from orbitdesk import signale
+    repo = _umgebung(tmp_path, monkeypatch, themen=(A,))
+    F, L = signale.Fenster, signale.AnbieterLimit
+    monkeypatch.setattr(signale, "alle_limits_lesen", lambda jetzt: [
+        L("Claude", "Anthropic Claude Pro", (F("5h", 4.0, None), F("Woche", 52.4, None)), {}),
+        L("Codex", "OpenAI ChatGPT Plus (Codex)", (), {}, fehler="offline"),
+        L("Gemini", "Google Antigravity & Gemini", (F("Gemini 5h", 0.0, None), F("GPT/Claude Woche", None, None)), {}),
+        L("OpenRouter", "OpenRouter API", (), {})])
+    zeilen = alle.staende_synchronisieren(repo=repo).zeilen
+    assert "● Verbraucht: Claude 5h 4 %, Woche 52 % · Codex nicht messbar · Gemini 5h 0 %" in zeilen

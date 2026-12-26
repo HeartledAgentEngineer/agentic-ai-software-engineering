@@ -3,12 +3,12 @@ from dataclasses import replace
 
 import pytest
 
-from master_schalter import vorgaenge
+from orbitdesk import vorgaenge
 
 
 @pytest.fixture
 def daten(tmp_path, monkeypatch):
-    monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(tmp_path / "daten"))
+    monkeypatch.setenv("ORBITDESK_DATEN", str(tmp_path / "daten"))
     return tmp_path / "daten"
 
 
@@ -57,3 +57,16 @@ def test_phase_setzen_erhaelt_andere_vorgaenge(daten):
     vorgaenge.aendern(lambda alt: [*alt, _vorgang("a@1", "sende"), _vorgang("b@2", "gesendet")])
     vorgaenge.aendern(lambda alt: [replace(v, phase="unklar") if v.id == "a@1" else v for v in alt])
     assert [v.phase for v in vorgaenge.lesen()] == ["unklar", "gesendet"]
+
+
+@pytest.mark.parametrize("inhalt", [b"{kaputt", b"{}", b'[{"id": "x"}]', b"\xff\xfe"])
+def test_aendern_schreibt_bei_defekter_datei_nichts_und_wirft(daten, inhalt):
+    vorgaenge.datei().parent.mkdir(parents=True, exist_ok=True)
+    vorgaenge.datei().write_bytes(inhalt)
+    with pytest.raises((ValueError, OSError)):
+        vorgaenge.aendern(lambda alt: [*alt, _vorgang()])
+    assert vorgaenge.datei().read_bytes() == inhalt
+
+
+def test_aendern_ohne_datei_beginnt_mit_leerer_liste(daten):
+    assert vorgaenge.aendern(lambda alt: [*alt, _vorgang()]) == [_vorgang()]

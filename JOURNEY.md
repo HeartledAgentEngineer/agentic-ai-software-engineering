@@ -113,6 +113,16 @@ Node.js ADS bridge to a 3D HMI in the browser, the bridge between my OT backgrou
 - **What I learned:** whether in industrial PLCs or cloud agent pipelines, reliability comes from explicit state boundaries, deterministic checks, and knowing exactly where data goes.
 - 🔗 [readFREE](tools/readfree/) · [Agent setup](agent-setup/) · [CI workflow](.github/workflows/ci.yml) · [Security policy](SECURITY.md)
 
+## December 2026 — One screen for all agents, and an exam passed with my own trainer
+
+- **OrbitDesk** grew from a quota display into a control room: every task is one issue, one branch and one pull request, and I see on
+  one 3D screen which agent works on it, what the checks say and which branch lands next.
+- Built **ExamTrainer** and prepared for **Microsoft AI-103** (*Developing AI Apps and Agents on Azure*) with it: explain an answer in my own words, let an AI agent
+  judge the explanation, repeat what was wrong. I **passed AI-103** in December 2026.
+- **What I learned:** with several agents at once, the bottleneck is no longer writing code but keeping the overview. One
+  task, one branch, one place to look.
+- 🔗 [OrbitDesk](projects/orbitdesk/) · [ExamTrainer](projects/examtrainer/)
+
 ---
 
 ## What stayed the same

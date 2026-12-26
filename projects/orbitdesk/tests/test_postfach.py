@@ -7,8 +7,8 @@ import os
 
 import pytest
 
-from master_schalter import assistent_vorgaenge as av
-from master_schalter import modi, paare, postfach, zustand
+from orbitdesk import assistent_vorgaenge as av
+from orbitdesk import modi, paare, postfach, zustand
 
 THEMA = "engineering"
 LAUFEND = paare.laufend_bilden(THEMA)
@@ -516,6 +516,94 @@ def test_zweiter_abholer_gibt_eine_schon_zugestellte_nachricht_nicht_erneut_zuru
 
     assert postfach.abholen("claude", "alt-sitzung", umgebung.repo) == []
     assert av.finden("v-1").abgabe_zugestellt is None                          # kein zweiter Vermerk
+
+
+def test_verschiebefehler_setzt_nicht_im_chat_und_veraendert_zeit_nicht(umgebung, monkeypatch):
+    _neu_einlegen(umgebung, "v-1")
+    vorher = av.finden("v-1")
+    assert vorher.phase == "im_postfach"
+    original_replace = postfach.Path.replace
+
+    def gesperrt(self, target):
+        if self.name == "v-1_neu.json":
+            raise PermissionError("Datei gesperrt")
+        return original_replace(self, target)
+
+    monkeypatch.setattr(postfach.Path, "replace", gesperrt)
+
+    with pytest.raises(PermissionError):
+        postfach.abholen("hermes", "neu-sitzung", umgebung.repo)
+
+    nachher = av.finden("v-1")
+    assert nachher.phase == "im_postfach"
+    assert nachher.zeit == vorher.zeit
+    assert _dateien(umgebung) == ["v-1_neu.json"]
+    assert not (postfach.ordner("hermes", "neu-sitzung") / "erledigt" / "v-1_neu.json").exists()
+
+
+def test_verschiebefehler_bei_abgabe_auftrag_setzt_abgabe_zugestellt_nicht(umgebung, monkeypatch):
+    _abgabe_einlegen(umgebung, "v-1")
+    vorher = av.finden("v-1")
+    original_replace = postfach.Path.replace
+
+    def gesperrt(self, target):
+        if self.name == "v-1_abgabe_auftrag.json":
+            raise PermissionError("Datei gesperrt")
+        return original_replace(self, target)
+
+    monkeypatch.setattr(postfach.Path, "replace", gesperrt)
+
+    with pytest.raises(PermissionError):
+        postfach.abholen("claude", "alt-sitzung", umgebung.repo)
+
+    nachher = av.finden("v-1")
+    assert nachher.abgabe_zugestellt is None
+    assert nachher.zeit == vorher.zeit
+    assert _dateien(umgebung, "claude", "alt-sitzung") == ["v-1_abgabe_auftrag.json"]
+
+
+def test_file_not_found_beim_verschieben_setzt_nicht_im_chat(umgebung, monkeypatch):
+    _neu_einlegen(umgebung, "v-1")
+    vorher = av.finden("v-1")
+    original_replace = postfach.Path.replace
+
+    def verschwunden(self, target):
+        if self.name == "v-1_neu.json":
+            raise FileNotFoundError("anderer Abholer war schneller")
+        return original_replace(self, target)
+
+    monkeypatch.setattr(postfach.Path, "replace", verschwunden)
+
+    assert postfach.abholen("hermes", "neu-sitzung", umgebung.repo) == []
+    nachher = av.finden("v-1")
+    assert nachher.phase == "im_postfach"
+    assert nachher.zeit == vorher.zeit
+
+
+def test_sperrfehler_beim_vermerken_legt_datei_zurueck_ins_postfach(umgebung, monkeypatch):
+    _neu_einlegen(umgebung, "v-1")
+    vorher = av.finden("v-1")
+    blockieren = {"an": True}
+    original_aendern = av.aendern
+
+    def aendern_mit_sperre(*args, **kwargs):
+        if blockieren["an"]:
+            raise zustand.SperrFehler("Dateisperre belegt")
+        return original_aendern(*args, **kwargs)
+
+    monkeypatch.setattr(av, "aendern", aendern_mit_sperre)
+
+    assert postfach.abholen("hermes", "neu-sitzung", umgebung.repo) == []
+    assert av.finden("v-1").phase == "im_postfach"
+    assert av.finden("v-1").zeit == vorher.zeit
+    assert _dateien(umgebung) == ["v-1_neu.json"]
+    assert not (postfach.ordner("hermes", "neu-sitzung") / "erledigt" / "v-1_neu.json").exists()
+
+    # Sobald die Sperre frei ist, klappt die Abholung sauber.
+    blockieren["an"] = False
+    assert [n.vorgang for n in postfach.abholen("hermes", "neu-sitzung", umgebung.repo)] == ["v-1"]
+    assert av.finden("v-1").phase == "im_chat"
+    assert (postfach.ordner("hermes", "neu-sitzung") / "erledigt" / "v-1_neu.json").exists()
 
 
 # --- Abholen: kaputte Dateien -------------------------------------------------------

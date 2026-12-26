@@ -1,6 +1,34 @@
 """Tests für automatische Erkennung aktiver Chats (Antigravity, Codex etc.)."""
+import json
 import sqlite3
-from master_schalter import chat_discovery as cd
+from orbitdesk import chat_discovery as cd
+
+
+def test_codex_chats_finden_liest_verschachtelte_rollouts(tmp_path):
+    tief = tmp_path / "2026" / "11" / "11"
+    tief.mkdir(parents=True)
+    sub = tief / "rollout-2026-11-11T22-45-03-abc.jsonl"
+    sub.write_text(json.dumps({
+        "type": "session_meta",
+        "payload": {"cwd": "C:/x", "source": {"subagent": {"thread_spawn": {"agent_path": "/root/cv_pruefung"}}}},
+    }) + "\n", encoding="utf-8")
+    haupt = tief / "rollout-2026-11-11T21-06-57-def.jsonl"
+    haupt.write_text(
+        json.dumps({"type": "session_meta", "payload": {"cwd": "C:/x"}}) + "\n"
+        + json.dumps({"type": "response_item", "payload": {
+            "role": "user", "content": [{"type": "input_text", "text": "# AGENTS.md instructions for x"}]}}) + "\n"
+        + json.dumps({"type": "response_item", "payload": {
+            "role": "user", "content": [{"type": "input_text", "text": "Portfolio-Optimierung bitte fortsetzen"}]}}) + "\n",
+        encoding="utf-8")
+    alt = tmp_path / "alt-session.json"
+    alt.write_text("{}", encoding="utf-8")
+
+    gefunden = cd.codex_chats_finden(tmp_path)
+    titel = [c.titel for c in gefunden]
+    assert any("Portfolio-Optimierung bitte fortsetzen" in t for t in titel)
+    assert any("Codex-Agent cv_pruefung" in t for t in titel)
+    assert "alt-session" in titel          # flache Alt-Ablage bleibt lesbar
+    assert all(c.quelle == "Codex" for c in gefunden)
 
 
 def test_thema_bereinigen_erzeugt_saubere_slugs():
