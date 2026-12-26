@@ -108,6 +108,7 @@ def test_unklares_sperrt_statt_zu_raten(chat, tmp_path, monkeypatch, lage):
     assert zeilen == [] and grund.startswith(zh.ZURUECK) and "geheim" not in grund
 
 
+@pytest.mark.skipif(not (ld.Path(__file__).resolve().parents[3] / "werkzeuge/pii_schranke.py").is_file(), reason="Kopie ohne Repo-Wurzel")
 def test_ohne_namensliste_wird_gesperrt(tmp_path, monkeypatch):
     repo = ld.Path(__file__).resolve().parents[3]
     monkeypatch.setattr(issue_anlegen.importlib.util, "spec_from_file_location", issue_anlegen.importlib.util.spec_from_file_location)

@@ -58,6 +58,7 @@ def test_cli_pruefen_und_liste(capsys):
         assert all(z.startswith("tests/test_") and z.endswith(".py") for z in zeilen)
 
 
+@pytest.mark.skipif(not (Path(__file__).resolve().parents[3] / ".github/workflows/orbitdesk.yml").is_file(), reason="Kopie ohne Repo-Wurzel")
 def test_ci_workflow_parallisiert_alle_bereiche_und_sichert_release_und_ok():
     repo_wurzel = Path(__file__).resolve().parents[3]
     workflow = repo_wurzel / ".github" / "workflows" / "orbitdesk.yml"

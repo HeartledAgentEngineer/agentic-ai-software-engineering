@@ -74,7 +74,8 @@ def test_paket_nimmt_beide_modulnamen_an(monkeypatch, name):
     assert uebersicht_modell.modul_befehl("cli")[-1] == "orbitdesk.cli"
 
 
-@pytest.mark.parametrize("datei", [WURZEL / "orbitdesk.cmd", WURZEL / "orbitdesk.ps1", REPO / ".githooks/post-merge"], ids=lambda p: p.name)
+@pytest.mark.parametrize("datei", [WURZEL / "orbitdesk.cmd", WURZEL / "orbitdesk.ps1", pytest.param(REPO / ".githooks/post-merge", id="post-merge", marks=pytest.mark.skipif(
+    not (REPO / ".githooks/post-merge").is_file(), reason="Kopie ohne Repo-Wurzel"))], ids=lambda p: p.name)
 def test_startdateien_erkennen_alte_und_neue_prozesse(datei):
     text = datei.read_text(encoding="utf-8")
     assert "(master_schalter|orbitdesk)" in text and "master_schalter." not in text.replace("(master_schalter|orbitdesk)", "")
