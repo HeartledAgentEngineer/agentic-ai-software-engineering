@@ -10,10 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from master_schalter import alle, anzeige, besitz, modi, paare, signale, symbol
-from master_schalter import assistent_vorgaenge as av
-from master_schalter import uebersicht_modell as um
-from master_schalter.signale import Fenster, Kontingent
+from orbitdesk import alle, anzeige, besitz, modi, paare, signale, symbol
+from orbitdesk import assistent_vorgaenge as av
+from orbitdesk import uebersicht_modell as um
+from orbitdesk.signale import Fenster, Kontingent
 
 UTC = timezone.utc
 JETZT = datetime(2026, 10, 28, 9, 0, tzinfo=UTC)
@@ -32,8 +32,8 @@ def umgebung(tmp_path, monkeypatch):
     daten.mkdir()
     repo = tmp_path / "repo"
     (repo / ".git").mkdir(parents=True)
-    monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(daten))
-    monkeypatch.setenv("MASTER_SCHALTER_REPO", str(repo))
+    monkeypatch.setenv("ORBITDESK_DATEN", str(daten))
+    monkeypatch.setenv("ORBITDESK_REPO", str(repo))
     monkeypatch.setattr(signale, "alle_lesen", lambda jetzt=None: [_k("Claude", 62, 80), _k("Codex", 1, 32)])
     paare.setzen(THEMA, THREAD, paare.laufend_bilden(THEMA), aktiv=True)
     return tmp_path
@@ -48,7 +48,7 @@ def _worktree(tmp_path, monkeypatch, *, commondir_ok=True):
     baum = tmp_path / "baum"
     baum.mkdir()
     (baum / ".git").write_text(f"gitdir: {haupt / '.git' / 'worktrees' / 'w'}", encoding="utf-8")
-    monkeypatch.setenv("MASTER_SCHALTER_REPO", str(baum))
+    monkeypatch.setenv("ORBITDESK_REPO", str(baum))
     return haupt, baum
 
 
@@ -81,7 +81,6 @@ def test_unbekanntes_kontingent_zeigt_grund_und_keinen_balken(umgebung, monkeypa
     snap = um.aufnehmen(JETZT, UTC)
     claude = snap.abos[0]
     assert claude.fehler == "keine Daten" and all(not b.bekannt and b.prozent == 0 for b in claude.balken)
-    assert um.abo_meldungen(claude) == ["Claude: keine Messdaten (keine Daten)"]
 
 
 def test_zurueckgesetztes_fenster_ist_neu_nicht_gemessen(umgebung, monkeypatch):
@@ -148,7 +147,7 @@ def test_kaputte_messfehlerdatei_und_unlesbarer_datenordner_stuerzen_nicht_ab(um
 
 
 def test_wartet_und_sitzungen_kommen_aus_den_kurz_bausteinen(umgebung):
-    from master_schalter import status, wartet
+    from orbitdesk import status, wartet
     status.schreiben("claude", "eins-sitzung", status.RUHT, "Stop")
     wartet.setzen(THEMA, "auf Freigabe")
     snap = um.aufnehmen(datetime.now(UTC), UTC)
@@ -219,7 +218,7 @@ def test_gescheiterte_commondir_aufloesung_sperrt_alle_schreibaktionen(umgebung,
 
 
 def test_repo_nicht_bestimmbar_sperrt_schreiben(umgebung, monkeypatch):
-    monkeypatch.setenv("MASTER_SCHALTER_REPO", str(umgebung / "gibt-es-nicht"))
+    monkeypatch.setenv("ORBITDESK_REPO", str(umgebung / "gibt-es-nicht"))
     snap = um.aufnehmen(JETZT, UTC)
     assert snap.repo is None and not snap.schreiben and snap.schreib_hinweis == um.NUR_ANZEIGE
     assert "Repo nicht gefunden" in " ".join(snap.hinweise)
@@ -331,26 +330,20 @@ def test_automatik_schreibfehler_wird_ergebnis(umgebung, monkeypatch):
 def test_modul_befehl_bevorzugt_pythonw(tmp_path, monkeypatch):
     (tmp_path / "python.exe").write_text("", encoding="utf-8")
     monkeypatch.setattr(um.sys, "executable", str(tmp_path / "python.exe"))
-    assert um.modul_befehl("fenster") == [str(tmp_path / "python.exe"), "-m", "master_schalter.fenster"]
+    assert um.modul_befehl("leiste") == [str(tmp_path / "python.exe"), "-m", "orbitdesk.leiste"]
     (tmp_path / "pythonw.exe").write_text("", encoding="utf-8")
-    assert um.modul_befehl("uebersicht") == [str(tmp_path / "pythonw.exe"), "-m", "master_schalter.uebersicht"]
+    assert um.modul_befehl("cli", "web") == [str(tmp_path / "pythonw.exe"), "-m", "orbitdesk.cli", "web"]
 
 
-def test_uebergabe_starten_oeffnet_fenster_py_als_eigenen_prozess(monkeypatch):
+def test_modul_starten_ist_ein_eigener_prozess_ohne_konsole(monkeypatch):
     aufrufe = []
     monkeypatch.setattr(um.subprocess, "Popen", lambda befehl, **kw: aufrufe.append((befehl, kw)))
-    ergebnis = um.uebergabe_starten()
-    assert ergebnis.ok and len(aufrufe) == 1
+    um.modul_starten("cli", "web")
+    assert len(aufrufe) == 1
     befehl, kw = aufrufe[0]
-    assert befehl[-2:] == ["-m", "master_schalter.fenster"]
+    assert befehl[-3:] == ["-m", "orbitdesk.cli", "web"]
     assert kw["stdin"] is kw["stdout"] is kw["stderr"] is subprocess.DEVNULL
     assert kw["env"]["PYTHONPATH"].split(um.os.pathsep)[0] == str(Path(um.__file__).resolve().parent.parent)
-
-
-def test_uebergabe_starten_fehler_nennt_nur_die_klasse(monkeypatch):
-    monkeypatch.setattr(um.subprocess, "Popen", lambda *a, **k: (_ for _ in ()).throw(OSError("C:/geheim/python.exe")))
-    ergebnis = um.uebergabe_starten()
-    assert not ergebnis.ok and "OSError" in ergebnis.text and "geheim" not in ergebnis.text
 
 
 # --- R1-Befunde 2 und 3 ---------------------------------------------------------------------------------------
@@ -369,3 +362,102 @@ def test_balkenfarbe_kommt_aus_dem_ungerundeten_wert_wie_beim_symbol(umgebung, m
     erwartet = "#{:02x}{:02x}{:02x}".format(*symbol.farbe(wert, symbol.CLAUDE, anzeige.schwelle()))
     assert balken.prozent == round(wert) and balken.farbe == erwartet
     assert balken.farbe != "#{:02x}{:02x}{:02x}".format(*symbol.farbe(round(wert), symbol.CLAUDE, anzeige.schwelle()))
+
+
+def test_sensible_befunde_erscheinen_in_kurz_und_uebersicht_hinweisen(umgebung):
+    from orbitdesk import kurz
+
+    repo = umgebung / "repo"
+    modi.thema_anlegen("personal-ai-agent", master="agy", repo=repo)
+
+    status_zeilen = kurz.sammeln(JETZT, UTC)
+    assert any("Hinweis (Datenschutz):" in z and "personal-ai-agent" in z for z in status_zeilen)
+
+    snap = um.aufnehmen(JETZT, UTC)
+    assert any("Hinweis (Datenschutz):" in h and "personal-ai-agent" in h for h in snap.hinweise)
+
+
+def test_kaskade_rueckweg_aufnahme_und_aktion(umgebung):
+    assert um.aufnehmen(JETZT, UTC).kaskade_rueckweg is False
+
+    snap_aus = um.aufnehmen(JETZT, UTC)
+    aktion_an = um.kaskade_rueckweg_aktion(snap_aus)
+    assert "einschalten" in aktion_an.frage
+    erg = aktion_an.ausfuehren()
+    assert erg.ok is True and "an" in erg.text
+    assert anzeige.kaskade_rueckweg_an() is True
+
+    snap_an = um.aufnehmen(JETZT, UTC)
+    assert snap_an.kaskade_rueckweg is True
+    aktion_aus = um.kaskade_rueckweg_aktion(snap_an)
+    assert "ausschalten" in aktion_aus.frage
+    erg2 = aktion_aus.ausfuehren()
+    assert erg2.ok is True and "aus" in erg2.text
+    assert anzeige.kaskade_rueckweg_an() is False
+
+    leer_snap = um.leer("kaputt")
+    assert leer_snap.kaskade_rueckweg is None
+    with pytest.raises(um.AktionAbgelehnt, match="unbekannt"):
+        um.kaskade_rueckweg_aktion(leer_snap)
+
+
+def test_m2b_gebundene_chats_anzeige_g9_leak_test():
+    from types import SimpleNamespace
+
+    kennung_agy = "zq7x-93kd-81mv-44pw"
+    kennung_codex = "vm9q-72bx-55kj-18rt"
+    mapping = {
+        f"agy:{kennung_agy}": "orbitdesk",
+        f"codex:{kennung_codex}": "orbitdesk",
+        "unbekannt:xxxx-yyyy": "orbitdesk",
+        "claude:ab12-cd34": "anderes-thema",
+    }
+    sitzungen = [
+        SimpleNamespace(
+            werkzeug="agy",
+            kennung=kennung_agy,
+            thema="orbitdesk",
+            zustand="arbeitet",
+            zeit=JETZT,
+            titel="Geheimer Privattitel",
+            pfad="C:/Users/<user>/geheim/chat.db",
+        ),
+    ]
+    anzeige_liste = um.gebundene_chats_anzeige(
+        "orbitdesk", mapping=mapping, sitzungen=sitzungen, jetzt=JETZT, zone=UTC,
+    )
+    assert anzeige_liste == (
+        ("Codex", "unbekannt", ""),
+        ("Antigravity", "arbeitet", "09:00"),
+    )
+    flach = " ".join(" ".join(e) for e in anzeige_liste)
+    assert "Geheimer" not in flach and "geheim" not in flach and "C:/" not in flach
+    for kennung in (kennung_agy, kennung_codex):
+        assert kennung not in flach
+        for i in range(len(kennung) - 3):
+            assert kennung[i:i + 4] not in flach
+
+
+def test_gebundene_chats_anzeige_nutzt_codex_paar_und_rollout(monkeypatch):
+    thread = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+    monkeypatch.setattr(um.paare, "lesen", lambda: [
+        um.paare.Paar("orbitdesk", thread, ".hermes/uebergabe/laufend/orbitdesk.md", True),
+    ])
+    monkeypatch.setattr(um.codex_aktivitaet, "stand",
+                        lambda _kennung, _jetzt: um.codex_aktivitaet.Beobachtung(um.codex_aktivitaet.ARBEITET, JETZT))
+    anzeige_liste = um.gebundene_chats_anzeige("orbitdesk", mapping={}, sitzungen=[], jetzt=JETZT, zone=UTC)
+    assert anzeige_liste == (("Codex", "arbeitet", "09:00"),)
+
+
+@pytest.mark.parametrize("phase,erwartet", [
+    ("im_postfach", "Übergabe im Postfach"),
+    ("sende", "Übergabe wird gesendet"),
+    ("gesendet", "Übergabe gesendet (Bestätigung offen)"),
+    ("abgabe_angefragt", "Wartet auf Abgabe"),
+    ("unklar", "Übergabe prüfen"),
+    ("sonderphase", "Übergabe offen (sonderphase)"),
+])
+def test_m2c_klartext_uebergabephasen(phase, erwartet):
+    vorgang = type("V", (), {"thema": "orbitdesk", "phase": phase})()
+    assert um._themen_aktivitaet("orbitdesk", [], [vorgang], JETZT) == erwartet
+

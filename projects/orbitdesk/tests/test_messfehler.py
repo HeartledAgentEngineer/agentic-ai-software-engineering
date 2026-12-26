@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from master_schalter import claude_messen, cli, codex_messen, kurz, signale
+from orbitdesk import claude_messen, cli, codex_messen, kurz, signale
 
 UTC = timezone.utc
 T0 = datetime(2026, 10, 28, 8, 0, tzinfo=UTC)
@@ -21,7 +21,7 @@ TOKEN = "synthetischer-geheim-token"
 def daten(tmp_path, monkeypatch) -> Path:
     ordner = tmp_path / "daten"
     ordner.mkdir()
-    monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(ordner))
+    monkeypatch.setenv("ORBITDESK_DATEN", str(ordner))
     return ordner
 
 
@@ -316,7 +316,7 @@ def test_fehler_per_cli_ist_sichtbar_und_erfolg_per_cli_raeumt_ab(daten, tmp_pat
 
 def test_fehler_in_der_leiste_erfolg_per_cli_raeumt_ab(daten, tmp_path, monkeypatch):
     pystray = pytest.importorskip("pystray")
-    from master_schalter import leiste
+    from orbitdesk import leiste
 
     monkeypatch.setattr(claude_messen, "_konfigurierte_credentials_datei", lambda: tmp_path / "weg" / "c.json")
     monkeypatch.setattr(leiste.pystray, "Icon", lambda *a, **k: type("I", (), {
@@ -335,7 +335,7 @@ def test_fehler_in_der_leiste_erfolg_per_cli_raeumt_ab(daten, tmp_path, monkeypa
 # --- Anzeige in `kurz` ------------------------------------------------------------------------------------------------
 
 def _gesamt(**kw):
-    from master_schalter.signale import Fenster, Kontingent
+    from orbitdesk.signale import Fenster, Kontingent
     k = lambda n: Kontingent(n, (Fenster("5h", 10, T0 + timedelta(hours=1)), Fenster("Woche", 20, T0 + timedelta(days=1))), T0)
     return kurz.zeilen([k("Claude"), k("Codex")], [], [], schwelle=95, automatik_global=False, jetzt=T0, zone=UTC, **kw)
 
@@ -361,7 +361,7 @@ def test_kurz_ohne_messfehler_keine_zeile(daten):
 def test_kurz_sammeln_mit_kaputter_statusdatei_stuerzt_nicht_ab(daten, tmp_path, monkeypatch):
     repo = tmp_path / "repo"
     (repo / ".git").mkdir(parents=True)
-    monkeypatch.setenv("MASTER_SCHALTER_REPO", str(repo))
+    monkeypatch.setenv("ORBITDESK_REPO", str(repo))
     _datei(daten).write_text("{kaputt", encoding="utf-8")
     text = "\n".join(kurz.sammeln())
     assert "Master-Status" in text and "scheitert" not in text
@@ -370,7 +370,7 @@ def test_kurz_sammeln_mit_kaputter_statusdatei_stuerzt_nicht_ab(daten, tmp_path,
 def test_kurz_sammeln_zeigt_eintrag_nach_60_minuten_weiter(daten, tmp_path, monkeypatch):
     repo = tmp_path / "repo"
     (repo / ".git").mkdir(parents=True)
-    monkeypatch.setenv("MASTER_SCHALTER_REPO", str(repo))
+    monkeypatch.setenv("ORBITDESK_REPO", str(repo))
     vor_zwei_stunden = datetime.now(UTC) - timedelta(hours=2)
     signale.messfehler_setzen("claude", "netz", "Claude-Kontingent konnte nicht gelesen werden", jetzt=vor_zwei_stunden)
     assert "Claude-Messung scheitert seit" in "\n".join(kurz.sammeln())

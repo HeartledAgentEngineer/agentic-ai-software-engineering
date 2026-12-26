@@ -1,10 +1,11 @@
 """Offline-Tests für den unterstützten Claude-Loginprozess mit synthetischen Prozessen."""
 import os
 import subprocess
+import sys
 
 import pytest
 
-from master_schalter import claude_anmeldung, modelle
+from orbitdesk import claude_anmeldung, modelle
 
 
 def test_login_befehl_verwendet_offizielles_cli_und_feste_argumente(monkeypatch):
@@ -37,6 +38,7 @@ def test_login_umgebung_leitet_config_dir_konsistent_weiter(monkeypatch, wert, e
     assert quelle.get("CLAUDE_CONFIG_DIR") == wert
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="eigene Konsolenfenster gibt es nur unter Windows")
 def test_login_startet_sichtbaren_interaktiven_prozess_ohne_rohstreams(monkeypatch):
     monkeypatch.setattr(modelle, "claude_programm", lambda: ["claude"])
     monkeypatch.setattr(claude_anmeldung.os, "name", "nt")

@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from master_schalter import rollen
-from master_schalter.signale import Fenster, Kontingent
+from orbitdesk import rollen
+from orbitdesk.signale import Fenster, Kontingent
 
 JETZT = datetime(2026, 10, 14, 18, 0, tzinfo=timezone.utc)
 SPAETER = JETZT + timedelta(hours=2)
@@ -129,8 +129,6 @@ def _agents_md() -> Path | None:
         kandidat = ordner / "AGENTS.md"
         if kandidat.is_file():
             return kandidat
-        if (ordner / ".git").exists():
-            return None
     return None
 
 

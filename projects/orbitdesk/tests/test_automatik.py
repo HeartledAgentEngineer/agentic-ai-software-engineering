@@ -1,15 +1,16 @@
 """Tests für die Automatik: Entscheidung, Kopfzeilen-Prüfung und den Ablauf unter der Themensperre."""
+import json
 import threading
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from master_schalter import (automatik, besitz, codex_senden, modi, paare, signale, uebergabe, vorgaenge,
+from orbitdesk import (automatik, besitz, codex_senden, modi, paare, signale, uebergabe, vorgaenge,
                              wechsel, zustand)
-from master_schalter.auftrag import Auftrag
+from orbitdesk.auftrag import Auftrag
 
-THREAD = "01a12557-3bb3-7171-a021-53e6ac879534"
+THREAD = "016bccde-1234-7000-8000-000000000001"
 JETZT = datetime(2026, 10, 15, 12, 0, tzinfo=timezone.utc)
 ENDE = JETZT + timedelta(hours=3)
 FULL_HEAD = "abcdef1234567890abcdef1234567890abcdef12"
@@ -21,10 +22,10 @@ SCHWELLE = 90
 def umgebung(tmp_path, monkeypatch):
     repo = tmp_path / "repo"
     (repo / ".git").mkdir(parents=True)
-    monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(tmp_path / "daten"))
-    monkeypatch.setenv("MASTER_SCHALTER_CODEX_SESSIONS", str(tmp_path / "codex"))
-    monkeypatch.setenv("MASTER_SCHALTER_REPO", str(repo))
-    monkeypatch.setenv("MASTER_SCHALTER_CODEX", "C:/werkzeuge/codex.exe")
+    monkeypatch.setenv("ORBITDESK_DATEN", str(tmp_path / "daten"))
+    monkeypatch.setenv("ORBITDESK_CODEX_SESSIONS", str(tmp_path / "codex"))
+    monkeypatch.setenv("ORBITDESK_REPO", str(repo))
+    monkeypatch.setenv("ORBITDESK_CODEX", "C:/werkzeuge/codex.exe")
     return repo
 
 
@@ -81,6 +82,27 @@ def test_grenzwerte_der_schwelle(fuenf, erwartet):
 def test_woche_loest_ebenso_aus():
     auftraege = _entscheiden(_messung(claude_f=10, claude_w=95))
     assert len(auftraege) == 1
+
+
+@pytest.mark.parametrize("verbrauch,erwartet", [(84.9, False), (85, True), (89.9, True), (90, True), (99, True), (100, False)])
+def test_vorlauf_fenster_erkennt_nur_fuenf_punkte_vor_schwelle(verbrauch, erwartet):
+    erwartet_fenster = ("5h",) if erwartet else ()
+    assert automatik.vorlauf_fenster(_messung(claude_f=verbrauch), SCHWELLE, JETZT) == erwartet_fenster
+
+
+def test_vorlauf_fenster_verlangt_frische_messungen_und_freies_codex():
+    assert automatik.vorlauf_fenster(_messung(claude_f=87, claude_stand=JETZT - timedelta(minutes=11)),
+                                     SCHWELLE, JETZT) == ()
+    assert automatik.vorlauf_fenster(_messung(claude_f=87, codex_f=95), SCHWELLE, JETZT) == ()
+
+
+def test_vorlauf_fenster_erkennt_auch_wochenfenster():
+    assert automatik.vorlauf_fenster(_messung(claude_f=10, claude_w=87), SCHWELLE, JETZT) == ("Woche",)
+
+
+@pytest.mark.parametrize("claude_f,claude_w", [(100, 93), (93, 100)])
+def test_vorlauf_fenster_hartlimit_in_beiden_fenstern_blockiert(claude_f, claude_w):
+    assert automatik.vorlauf_fenster(_messung(claude_f=claude_f, claude_w=claude_w), SCHWELLE, JETZT) == ()
 
 
 def test_veraltete_claude_messung_entscheidet_nichts():
@@ -521,6 +543,30 @@ def test_ack_bestaetigt_und_setzt_den_master_auf_codex(umgebung):
     assert besitz.lesen(besitz.pfad(umgebung, auftrag.laufend)).startswith(f"codex {auftrag.id} ")
 
 
+def test_ack_mit_ungueltigem_eintrag_setzt_weder_master_noch_bestaetigt(umgebung):
+    auftrag = _gesendeten_vorgang(umgebung)
+    roh = json.loads(vorgaenge.datei().read_text(encoding="utf-8"))
+    vorgaenge.datei().write_text(json.dumps([*roh, {"id": "kaputt"}]), encoding="utf-8")
+    liste = vorgaenge.datei().read_bytes()
+    _rollout()
+    automatik.bestaetigungen_pruefen(JETZT, repo=umgebung, paare_liste=[_paar()])
+    assert zustand.lesen().master is None and vorgaenge.datei().read_bytes() == liste
+
+
+def test_ack_liste_nach_vorabpruefung_unlesbar_bleibt_ohne_absturz_und_master_codex(umgebung, monkeypatch):
+    auftrag = _gesendeten_vorgang(umgebung)
+    _rollout()
+
+    def kaputt(*_a, **_k):
+        raise ValueError("Liste inzwischen defekt")
+
+    monkeypatch.setattr(automatik, "_phase_bestaetigen", kaputt)
+    ergebnisse = automatik.bestaetigungen_pruefen(JETZT, repo=umgebung, paare_liste=[_paar()])
+    assert "bestätigt" not in [e.status for e in ergebnisse]
+    assert zustand.lesen().master == "codex"             # das ACK war gültig: Master bleibt
+    assert vorgaenge.finden(auftrag.id).phase == "gesendet"
+
+
 def test_ohne_ack_keine_bestaetigung(umgebung):
     auftrag = _gesendeten_vorgang(umgebung)
     assert automatik.bestaetigungen_pruefen(JETZT, repo=umgebung, paare_liste=[_paar()]) == []
@@ -851,3 +897,174 @@ def test_automatik_stoppt_an_eigener_zwischenmarke_ohne_versand(umgebung, transp
     assert besitz.lesen(master) == marke                      # bytegleich
     assert "wiederaufnahme" not in besitz.lesen(master)
     assert "Reservierung" not in besitz.lesen(master)
+
+
+def test_faellige_schliesst_sensible_themen_im_alten_pfad_aus():
+    auftraege = automatik.faellige([_paar("personal-ai-agent"), _paar("engineering")], _messung(), SCHWELLE, True, [], JETZT)
+    assert [a.thema for a in auftraege] == ["engineering"]
+
+
+# --- Monorepo-fähiger Übergabepunkt (#281) ------------------------------------
+
+def _git_echt(repo, *args):
+    import subprocess
+    res = subprocess.run(
+        ["git", *args], cwd=repo, capture_output=True, text=True, encoding="utf-8", check=True,
+    )
+    return res.stdout.strip()
+
+
+def _mini_monorepo(tmp_path):
+    repo = tmp_path / "monorepo"
+    repo.mkdir()
+    _git_echt(repo, "init")
+    _git_echt(repo, "config", "user.email", "test@example.invalid")
+    _git_echt(repo, "config", "user.name", "OrbitDesk Test")
+    (repo / ".githooks").mkdir()
+    (repo / ".githooks" / "branch-projekte.txt").write_text(
+        "@projektgebunden feat fix\n"
+        "@uebergreifend docs chore\n"
+        "@immer AGENTS.md CLAUDE.md\n"
+        "orbitdesk|master-schalter 02_Softwareentwicklung_IT/OrbitDesk/\n"
+        "typefree 02_Softwareentwicklung_IT/typeFREE/\n",
+        encoding="utf-8",
+    )
+    (repo / "AGENTS.md").write_text("# Regeln\n", encoding="utf-8")
+    (repo / "02_Softwareentwicklung_IT" / "typeFREE").mkdir(parents=True)
+    (repo / "02_Softwareentwicklung_IT" / "typeFREE" / "app.py").write_text("v = 1\n", encoding="utf-8")
+    (repo / "02_Softwareentwicklung_IT" / "OrbitDesk").mkdir(parents=True)
+    (repo / "02_Softwareentwicklung_IT" / "OrbitDesk" / "a.py").write_text("x = 1\n", encoding="utf-8")
+    _git_echt(repo, "add", ".")
+    _git_echt(repo, "commit", "-m", "init")
+    return repo, _git_echt(repo, "rev-parse", "HEAD")
+
+
+def test_thema_pfade_parser_gueltig_und_fail_closed(tmp_path):
+    repo = tmp_path / "r"
+    assert automatik.thema_pfade(repo, "orbitdesk") is None
+
+    datei = repo / ".githooks" / "branch-projekte.txt"
+    datei.parent.mkdir(parents=True)
+    datei.write_text(
+        "# Kommentar\n"
+        "@projektgebunden feat fix\n"
+        "@uebergreifend docs\n"
+        "@immer AGENTS.md AGENTS.md CLAUDE.md\n"
+        "orbitdesk|master-schalter 02_Softwareentwicklung_IT/OrbitDesk/ .github/workflows/orbitdesk.yml\n"
+        "typefree 02_Softwareentwicklung_IT/typeFREE/\n",
+        encoding="utf-8",
+    )
+    erwartet = (
+        "02_Softwareentwicklung_IT/OrbitDesk/",
+        ".github/workflows/orbitdesk.yml",
+        "AGENTS.md",
+        "CLAUDE.md",
+    )
+    assert automatik.thema_pfade(repo, "orbitdesk") == erwartet
+    assert automatik.thema_pfade(str(repo), "MASTER-SCHALTER") == erwartet
+    assert automatik.thema_pfade(repo, "unbekannt") is None
+    assert automatik.thema_pfade(repo, "   ") is None
+
+    # Mehrdeutige Projektzeilen -> fail-closed
+    datei.write_text(
+        "@immer AGENTS.md\n"
+        "typefree 02_Softwareentwicklung_IT/typeFREE/\n"
+        "typefree|tf 02_Softwareentwicklung_IT/anderes/\n",
+        encoding="utf-8",
+    )
+    assert automatik.thema_pfade(repo, "typefree") is None
+
+    # Unbekannte @-Steuerzeile -> fail-closed
+    datei.write_text("@unbekannt foo\ntypefree 02_Softwareentwicklung_IT/typeFREE/\n", encoding="utf-8")
+    assert automatik.thema_pfade(repo, "typefree") is None
+
+    # Leere @immer-Steuerzeile -> fail-closed
+    datei.write_text("@immer\ntypefree 02_Softwareentwicklung_IT/typeFREE/\n", encoding="utf-8")
+    assert automatik.thema_pfade(repo, "typefree") is None
+
+    # Kaputte Projektzeile ohne Pfad -> fail-closed
+    datei.write_text("@immer AGENTS.md\nkaputt\ntypefree 02_Softwareentwicklung_IT/typeFREE/\n", encoding="utf-8")
+    assert automatik.thema_pfade(repo, "typefree") is None
+
+    # Leeres Alias-Segment -> fail-closed
+    datei.write_text("@immer AGENTS.md\ntypefree| 02_Softwareentwicklung_IT/typeFREE/\n", encoding="utf-8")
+    assert automatik.thema_pfade(repo, "typefree") is None
+
+
+def test_monorepo_uebergabepunkt_und_abgabe_nachweis_echtes_git_repo(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from orbitdesk import abgabe_nachweis
+
+    repo, c1 = _mini_monorepo(tmp_path)
+    monkeypatch.setenv("ORBITDESK_DATEN", str(tmp_path / "daten"))
+    monkeypatch.setenv("ORBITDESK_REPO", str(repo))
+    modi.thema_anlegen("typefree", master="kontingent", repo=repo)
+    laufend = repo / ".hermes" / "uebergabe" / "laufend" / "typefree.md"
+    laufend.parent.mkdir(parents=True, exist_ok=True)
+    kopfzeit = (JETZT - timedelta(minutes=10)).isoformat()
+    laufend.write_text(f"Übergabebereit: ja · {kopfzeit} · {c1[:8]}\nStand\n", encoding="utf-8")
+
+    # Fremdes Projekt committet -> typefree bleibt gültig, Nachweis speichert c1
+    (repo / "02_Softwareentwicklung_IT" / "OrbitDesk" / "a.py").write_text("x = 2\n", encoding="utf-8")
+    _git_echt(repo, "add", "02_Softwareentwicklung_IT/OrbitDesk/a.py")
+    _git_echt(repo, "commit", "-m", "feat(orbitdesk): fremder commit")
+    c2 = _git_echt(repo, "rev-parse", "HEAD")
+
+    assert automatik.uebergabepunkt(laufend, c2, JETZT)[0] is False
+    assert automatik.uebergabepunkt(laufend, c2, JETZT, thema="typefree", repo=repo) == (True, "")
+    n1 = abgabe_nachweis.pruefen("typefree", None, repo, JETZT, vorab=True, ohne_paar=True)
+    assert n1.head == c1
+
+    # Weiterer fremder Commit -> abgabe_nachweis.passt() bleibt True
+    (repo / "02_Softwareentwicklung_IT" / "OrbitDesk" / "b.py").write_text("y = 1\n", encoding="utf-8")
+    _git_echt(repo, "add", "02_Softwareentwicklung_IT/OrbitDesk/b.py")
+    _git_echt(repo, "commit", "-m", "feat(orbitdesk): zweiter fremder commit")
+    n2 = abgabe_nachweis.pruefen("typefree", None, repo, JETZT, vorab=True, ohne_paar=True)
+    assert abgabe_nachweis.passt(SimpleNamespace(abgabe_nachweis=n1.als_dict()), n2) is True
+
+    # Lokale ungetrackte Datei blockiert nicht (--untracked-files=no)
+    ungetrackt = repo / "02_Softwareentwicklung_IT" / "typeFREE" / "lokal.tmp"
+    ungetrackt.write_text("temp\n", encoding="utf-8")
+    c3 = _git_echt(repo, "rev-parse", "HEAD")
+    assert automatik.uebergabepunkt(laufend, c3, JETZT, thema="typefree", repo=repo) == (True, "")
+    ungetrackt.unlink()
+
+    # Uncommittete Änderung an getrackter Projektdatei -> sofort fail-closed!
+    tf_app = repo / "02_Softwareentwicklung_IT" / "typeFREE" / "app.py"
+    tf_app.write_text("v = 999\n", encoding="utf-8")
+    assert automatik.uebergabepunkt(laufend, c3, JETZT, thema="typefree", repo=repo) == (
+        False, automatik.STATUS_VERALTET,
+    )
+    with pytest.raises(abgabe_nachweis.NachweisFehler):
+        abgabe_nachweis.pruefen("typefree", None, repo, JETZT, vorab=True, ohne_paar=True)
+
+    # Eigenes Projekt committet -> sofort ungültig
+    _git_echt(repo, "add", "02_Softwareentwicklung_IT/typeFREE/app.py")
+    _git_echt(repo, "commit", "-m", "feat(typefree): eigene aenderung")
+    c4 = _git_echt(repo, "rev-parse", "HEAD")
+    assert automatik.uebergabepunkt(laufend, c4, JETZT, thema="typefree", repo=repo) == (
+        False, automatik.STATUS_VERALTET,
+    )
+
+    # @immer-Datei geändert -> sofort ungültig
+    laufend.write_text(f"Übergabebereit: ja · {kopfzeit} · {c4[:8]}\nStand\n", encoding="utf-8")
+    assert automatik.uebergabepunkt(laufend, c4, JETZT, thema="typefree", repo=repo) == (True, "")
+    (repo / "AGENTS.md").write_text("# Regeln v2\n", encoding="utf-8")
+    _git_echt(repo, "add", "AGENTS.md")
+    _git_echt(repo, "commit", "-m", "docs: regelupdate")
+    c5 = _git_echt(repo, "rev-parse", "HEAD")
+    assert automatik.uebergabepunkt(laufend, c5, JETZT, thema="typefree", repo=repo) == (
+        False, automatik.STATUS_VERALTET,
+    )
+
+    # Nicht-Vorfahre (Seitenzweig) -> sofort ungültig
+    _git_echt(repo, "checkout", "-b", "seite", c4)
+    (repo / "02_Softwareentwicklung_IT" / "OrbitDesk" / "s.py").write_text("s = 1\n", encoding="utf-8")
+    _git_echt(repo, "add", "02_Softwareentwicklung_IT/OrbitDesk/s.py")
+    _git_echt(repo, "commit", "-m", "feat(orbitdesk): seitenzweig")
+    c_seite = _git_echt(repo, "rev-parse", "HEAD")
+    _git_echt(repo, "checkout", "-")
+    laufend.write_text(f"Übergabebereit: ja · {kopfzeit} · {c_seite[:8]}\nStand\n", encoding="utf-8")
+    assert automatik.uebergabepunkt(laufend, c5, JETZT, thema="typefree", repo=repo) == (
+        False, automatik.STATUS_VERALTET,
+    )

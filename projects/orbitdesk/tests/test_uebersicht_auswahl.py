@@ -8,9 +8,9 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from master_schalter import anzeige, arbeitsweise, besitz, cli, modelle, modi, paare, pruefer_wahl, signale
-from master_schalter import uebersicht_modell as um
-from master_schalter.signale import Fenster, Kontingent
+from orbitdesk import anzeige, arbeitsweise, besitz, cli, modelle, modi, paare, pruefer_wahl, signale
+from orbitdesk import uebersicht_modell as um
+from orbitdesk.signale import Fenster, Kontingent
 
 UTC = timezone.utc
 JETZT = datetime(2026, 10, 28, 9, 0, tzinfo=UTC)
@@ -29,8 +29,8 @@ def umgebung(tmp_path, monkeypatch):
     daten.mkdir()
     repo = tmp_path / "repo"
     (repo / ".git").mkdir(parents=True)
-    monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(daten))
-    monkeypatch.setenv("MASTER_SCHALTER_REPO", str(repo))
+    monkeypatch.setenv("ORBITDESK_DATEN", str(daten))
+    monkeypatch.setenv("ORBITDESK_REPO", str(repo))
     monkeypatch.setattr(signale, "alle_lesen", lambda jetzt=None: [_k("Claude", 10, 20), _k("Codex", 1, 2)])
     paare.setzen(THEMA, THREAD, paare.laufend_bilden(THEMA), aktiv=True)
     besitz.schreiben(besitz.pfad(repo, paare.laufend_bilden(THEMA)), "claude 2026-10-28T00:00:00+00:00 modus x")
@@ -91,7 +91,7 @@ def test_aufnahme_ohne_cache_datei_ist_nicht_geprueft(umgebung):
 @pytest.mark.parametrize("schalter, paar, master, erwartet, text", [
     (True, True, "kontingent", "wirksam", "Auto an (wirksam)"),
     (False, True, "kontingent", "wartet", "Freigabe an – wirkt nicht: Hauptschalter aus"),
-    (True, True, "claude", "wartet", "Freigabe an – wirkt nicht: fester Master Claude"),
+    (True, True, "claude", "wartet", "Freigabe an – wirkt nicht: fester Master Claude Code"),
     (True, False, "kontingent", "aus", "Freigabe aus"),
 ])
 def test_auto_spalte_zeigt_den_wirksamen_zustand(umgebung, schalter, paar, master, erwartet, text):

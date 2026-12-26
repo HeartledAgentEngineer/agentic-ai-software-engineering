@@ -10,15 +10,15 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from master_schalter import cli, kurz, wartet
-from master_schalter.signale import Fenster, Kontingent
+from orbitdesk import cli, kurz, wartet
+from orbitdesk.signale import Fenster, Kontingent
 
 JETZT = datetime(2026, 10, 28, 12, 0, tzinfo=timezone.utc)
 
 
 @pytest.fixture
 def daten(tmp_path, monkeypatch):
-    monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(tmp_path / "daten"))
+    monkeypatch.setenv("ORBITDESK_DATEN", str(tmp_path / "daten"))
     return tmp_path / "daten"
 
 
@@ -111,7 +111,7 @@ def test_kurz_ohne_meldung():
 def test_sammeln_liest_wartemeldungen(daten, monkeypatch, tmp_path):
     repo = tmp_path / "repo"
     (repo / ".git").mkdir(parents=True)
-    monkeypatch.setenv("MASTER_SCHALTER_REPO", str(repo))
+    monkeypatch.setenv("ORBITDESK_REPO", str(repo))
     wartet.setzen("master-schalter", "Freigabe Vibe-Modus")
     assert any(z.startswith("Wartet worauf: master-schalter: Freigabe Vibe-Modus") for z in kurz.sammeln())
 
@@ -297,10 +297,10 @@ def test_anzeige_pid_lebt_ist_normale_zeile(daten):
 
 
 def test_anzeige_pid_tot_ist_verwaist_in_status_und_uebersicht(daten, monkeypatch, tmp_path):
-    from master_schalter import paare, uebersicht_modell
+    from orbitdesk import paare, uebersicht_modell
     repo = tmp_path / "repo"
     (repo / ".git").mkdir(parents=True)
-    monkeypatch.setenv("MASTER_SCHALTER_REPO", str(repo))
+    monkeypatch.setenv("ORBITDESK_REPO", str(repo))
     paare.setzen("master-schalter", "00000000-0000-4000-8000-0000000000a1",
                  paare.laufend_bilden("master-schalter"), aktiv=True)
     _schreibe(daten, "master-schalter", pid=_beendete_kind_pid(), zeit=datetime.now(timezone.utc))

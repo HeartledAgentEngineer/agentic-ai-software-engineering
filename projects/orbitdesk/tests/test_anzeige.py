@@ -4,8 +4,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from master_schalter import anzeige
-from master_schalter.signale import Fenster, Kontingent
+from orbitdesk import anzeige
+from orbitdesk.signale import Fenster, Kontingent
 
 UTC = timezone.utc
 STAND = datetime(2026, 10, 14, 16, 5, tzinfo=UTC)
@@ -81,7 +81,7 @@ def test_schwelle_standard_und_datei(tmp_path):
 
 # --- v0.2: Master, Lage, Schwelle --------------------------------------------
 
-from master_schalter.zustand import Zustand  # noqa: E402
+from orbitdesk.zustand import Zustand  # noqa: E402
 
 
 def test_tooltip_symbol_nennt_lage_und_verbrauch_beider_abos():
@@ -114,7 +114,7 @@ def test_themen_zeile_zaehlt_je_masterart():
 
 def test_master_menuezeile():
     z = Zustand("claude", datetime(2026, 10, 14, 19, 50, tzinfo=UTC).isoformat(), None)
-    assert anzeige.master_menuezeile(z, zone=UTC) == "Master: Claude (seit 14.10. 19:50)"
+    assert anzeige.master_menuezeile(z, zone=UTC) == "Master: Claude Code (seit 14.10. 19:50)"
     assert anzeige.master_menuezeile(Zustand(None, None, None)) == "Master: nicht gesetzt"
     assert anzeige.master_menuezeile(Zustand("codex", "kaputt", None)) == "Master: Codex"
     assert anzeige.master_menuezeile(Zustand("hermes", datetime(2026, 10, 15, 12, 25, tzinfo=UTC).isoformat(), None), zone=UTC) == "Master: Hermes (seit 15.10. 12:25)"
@@ -133,7 +133,7 @@ def test_lage_zeilen_unbekannt_nennt_grund():
 
 
 def test_master_status_zeile():
-    assert anzeige.master_status_zeile(Zustand("claude", None, None), "1", "") == "Master: Claude · Lage 1"
+    assert anzeige.master_status_zeile(Zustand("claude", None, None), "1", "") == "Master: Claude Code · Lage 1"
     assert anzeige.master_status_zeile(Zustand(None, None, None), None, "Claude keine Daten") == \
         "Master: nicht gesetzt · Lage ? – Claude keine Daten"
     assert anzeige.master_status_zeile(Zustand("hermes", None, None), "3", "") == "Master: Hermes · Lage 3"
@@ -176,7 +176,7 @@ def test_schwellen_auswahl_wie_im_plan():
 
 
 def test_wechsel_hinweis_texte(tmp_path):
-    from master_schalter.wechsel import Ergebnis
+    from orbitdesk.wechsel import Ergebnis
     paket = tmp_path / "2026-10-14_215007_masterwechsel-claude-codex.md"
     text = anzeige.wechsel_hinweis(Ergebnis("gewechselt", "codex", paket, ""))
     assert text == f"Standard-Master jetzt Codex. Technisches Übergabepaket: {paket.name}. Geschützte Themen (Hermes/Antigravity) bleiben unverändert."
@@ -217,8 +217,8 @@ def test_details_ohne_resetzeit_laesst_reset_text_weg():
 
 # --- Rollen je Thema, Menüeinträge und Katalogstände (v0.4.0) ------------------
 
-from master_schalter import modi  # noqa: E402
-from master_schalter.anzeige import Katalogstand, Rollenstand  # noqa: E402
+from orbitdesk import modi  # noqa: E402
+from orbitdesk.anzeige import Katalogstand, Rollenstand  # noqa: E402
 
 
 def _stand(master="kontingent", worker="workflow", modell=None, kataloge=()):

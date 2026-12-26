@@ -6,9 +6,9 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from master_schalter import chat_register, chat_zuordnung, paare
-from master_schalter.chat_register import Chat
-from master_schalter.chat_zuordnung import Projekt, ZuordnungFehler
+from orbitdesk import chat_register, chat_zuordnung, paare
+from orbitdesk.chat_register import Chat
+from orbitdesk.chat_zuordnung import Projekt, ZuordnungFehler
 
 UUID_A = "11111111-1111-4111-8111-111111111111"
 UUID_B = "22222222-2222-4222-8222-222222222222"
@@ -17,7 +17,7 @@ JETZT = datetime(2026, 10, 22, 12, 0, 0, tzinfo=timezone.utc)
 
 @pytest.fixture(autouse=True)
 def daten(tmp_path, monkeypatch):
-    monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(tmp_path / "daten"))
+    monkeypatch.setenv("ORBITDESK_DATEN", str(tmp_path / "daten"))
     return tmp_path / "daten"
 
 
@@ -201,7 +201,7 @@ def test_codex_bestaetigung_legt_neues_paar_inaktiv_an():
 
 
 def test_codex_bestaetigung_setzt_das_paar_unter_der_sperre(monkeypatch):
-    from master_schalter import zustand
+    from orbitdesk import zustand
     sperren: list[int] = []
     echt = zustand.sperre
 
@@ -294,7 +294,7 @@ def test_uebersicht_verbindet_register_und_vorschlaege(tmp_path, monkeypatch):
     (ordner / "local_b.json").write_text(json.dumps(
         {"cliSessionId": "sitzung-b", "title": "Anderes", "cwd": "D:/sonst", "lastActivityAt": zeit - 1000}),
         encoding="utf-8")
-    monkeypatch.setenv("MASTER_SCHALTER_CLAUDE_DESKTOP", str(wurzel))
+    monkeypatch.setenv("ORBITDESK_CLAUDE_DESKTOP", str(wurzel))
     chat_zuordnung.projekt_setzen("arbeit", ["C:/arbeit"], [])
     zeilen = chat_zuordnung.uebersicht()
     assert [(c.kennung, thema, grund) for c, thema, grund in zeilen] == [

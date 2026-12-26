@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from master_schalter import automatik, codex_messen, signale
+from orbitdesk import automatik, codex_messen, signale
 
 JETZT = datetime(2026, 10, 26, 14, 0, tzinfo=timezone.utc)
 RESET_5H = int((JETZT + timedelta(hours=3)).timestamp())

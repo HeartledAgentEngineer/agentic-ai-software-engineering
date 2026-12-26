@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from master_schalter import besitz, modelle, modi, paare, vorgaenge
+from orbitdesk import besitz, modelle, modi, paare, vorgaenge
 
 
 THEMA = "personal-ai-agent"
@@ -22,7 +22,7 @@ def _umgebung(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Datenordner und Repo mit angelegtem Paar; Rückgabe ist die Repo-Wurzel."""
     daten = tmp_path / "daten"
     daten.mkdir()
-    monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(daten))
+    monkeypatch.setenv("ORBITDESK_DATEN", str(daten))
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / ".git").mkdir()
@@ -43,7 +43,7 @@ def test_fehlt_modusdatei_ist_kontingent(tmp_path: Path) -> None:
 def test_modus_roundtrip_erhaelt_andere_themen(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     daten = tmp_path / "daten"
     daten.mkdir()
-    monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(daten))
+    monkeypatch.setenv("ORBITDESK_DATEN", str(daten))
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / ".git").mkdir()
@@ -63,7 +63,7 @@ def test_modus_roundtrip_erhaelt_andere_themen(tmp_path: Path, monkeypatch: pyte
 def test_hermes_kontingent_rundreise_entwertet_offenen_vorgang(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     daten = tmp_path / "daten"
     daten.mkdir()
-    monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(daten))
+    monkeypatch.setenv("ORBITDESK_DATEN", str(daten))
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / ".git").mkdir()
@@ -88,7 +88,7 @@ def test_wiederholung_von_hermesmodus_repariert_fehlende_besitzmarke(
 ) -> None:
     daten = tmp_path / "daten"
     daten.mkdir()
-    monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(daten))
+    monkeypatch.setenv("ORBITDESK_DATEN", str(daten))
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / ".git").mkdir()
@@ -107,7 +107,7 @@ def test_aktivierung_nach_markenfehler_bleibt_geschuetzt_und_wiederholbar(
 ) -> None:
     daten = tmp_path / "daten"
     daten.mkdir()
-    monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(daten))
+    monkeypatch.setenv("ORBITDESK_DATEN", str(daten))
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / ".git").mkdir()
@@ -138,7 +138,7 @@ def test_entwerten_fehler_laesst_eigene_zwischenmarke_stehen_und_profil_unveraen
     Absturztests anderweitig aus (u. a. test_absturz_nach_zwischenmarke_...)."""
     daten = tmp_path / "daten"
     daten.mkdir()
-    monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(daten))
+    monkeypatch.setenv("ORBITDESK_DATEN", str(daten))
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / ".git").mkdir()
@@ -165,7 +165,7 @@ def test_aktivierung_nach_besitzmarken_schreibfehler_bleibt_unveraendert_und_wie
 ) -> None:
     daten = tmp_path / "daten"
     daten.mkdir()
-    monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(daten))
+    monkeypatch.setenv("ORBITDESK_DATEN", str(daten))
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / ".git").mkdir()
@@ -199,7 +199,7 @@ def test_parallele_moduswechsel_verschiedener_themen_verlieren_keinen_eintrag(
 ) -> None:
     daten = tmp_path / "daten"
     daten.mkdir()
-    monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(daten))
+    monkeypatch.setenv("ORBITDESK_DATEN", str(daten))
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / ".git").mkdir()
@@ -224,7 +224,7 @@ def test_rueckstellung_nach_source_reset_fehler_bleibt_geschuetzt_und_wiederholb
 ) -> None:
     daten = tmp_path / "daten"
     daten.mkdir()
-    monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(daten))
+    monkeypatch.setenv("ORBITDESK_DATEN", str(daten))
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / ".git").mkdir()
@@ -261,7 +261,7 @@ def test_spaeter_schreibfehler_meldet_auch_dauerhafte_entwertung(
 ) -> None:
     daten = tmp_path / "daten"
     daten.mkdir()
-    monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(daten))
+    monkeypatch.setenv("ORBITDESK_DATEN", str(daten))
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / ".git").mkdir()
@@ -304,7 +304,7 @@ def test_kontingent_noop_beruehrt_offenen_codex_vorgang_nicht(
 ) -> None:
     daten = tmp_path / "daten"
     daten.mkdir()
-    monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(daten))
+    monkeypatch.setenv("ORBITDESK_DATEN", str(daten))
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / ".git").mkdir()
@@ -325,7 +325,7 @@ def test_fremde_reservierung_wird_vor_jeder_nebenwirkung_abgelehnt(
 ) -> None:
     daten = tmp_path / "daten"
     daten.mkdir()
-    monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(daten))
+    monkeypatch.setenv("ORBITDESK_DATEN", str(daten))
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / ".git").mkdir()
@@ -346,7 +346,7 @@ def test_unlesbare_besitzdatei_ist_keine_fehlende_claude_marke(
 ) -> None:
     daten = tmp_path / "daten"
     daten.mkdir()
-    monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(daten))
+    monkeypatch.setenv("ORBITDESK_DATEN", str(daten))
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / ".git").mkdir()
@@ -387,7 +387,7 @@ def test_setzen_unbekanntes_thema_ohne_paar_wird_abgelehnt(
 ) -> None:
     daten = tmp_path / "daten"
     daten.mkdir()
-    monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(daten))
+    monkeypatch.setenv("ORBITDESK_DATEN", str(daten))
     repo = tmp_path / "repo"
     repo.mkdir()
     with pytest.raises(modi.ModusFehler):
@@ -841,7 +841,7 @@ def test_setzen_wenn_ausnahme_in_pruefung_schaltet_nicht_um(tmp_path: Path, monk
 
 def test_setzen_wenn_belegte_sperre_ruft_pruefung_nicht_auf(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repo = _umgebung(tmp_path, monkeypatch)
-    from master_schalter import zustand
+    from orbitdesk import zustand
     aufgerufen = []
     with zustand.thema_sperre(THEMA) as frei:
         assert frei
@@ -858,3 +858,126 @@ def test_setzen_wenn_unbekannte_rolle(tmp_path: Path, monkeypatch: pytest.Monkey
     repo = _umgebung(tmp_path, monkeypatch)
     with pytest.raises(modi.ModusFehler, match="Unbekannte Masterrolle"):
         modi.master_setzen_wenn(THEMA, "chef", lambda *_: True, repo=repo)
+
+
+def test_thema_entfernen_loescht_profil_und_besitz(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = _umgebung(tmp_path, monkeypatch)
+    thema = "loesch-thema"
+    modi.thema_anlegen(thema, master="claude", repo=repo)
+    assert thema in modi.lesen()
+    b_datei = besitz.pfad(repo, paare.laufend_bilden(thema))
+    assert b_datei.exists()
+
+    assert modi.thema_entfernen(thema, repo=repo) is True
+    assert thema not in modi.lesen()
+    assert not b_datei.exists()
+    assert modi.thema_entfernen(thema, repo=repo) is False
+
+
+
+def _modi_mit_defekter_liste(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+    repo = _umgebung(tmp_path, monkeypatch)
+    master = _master_datei(repo)
+    besitz.schreiben(master, "codex vorgang-1 2026-10-16")
+    vorgaenge.datei().write_text(json.dumps([
+        {"id": "v-1", "thema": THEMA, "lauf_id": "l1", "phase": "gesendet", "zeit": "2026-10-16T10:00:00+00:00"},
+        {"id": "kaputt"},
+    ]), encoding="utf-8")
+    return repo, master
+
+
+def test_moduswahl_mit_ungueltigem_eintrag_schreibt_keine_zwischenmarke(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo, master = _modi_mit_defekter_liste(tmp_path, monkeypatch)
+    vorher = master.read_bytes()
+    with pytest.raises(modi.ModusFehler, match="Vorgangsliste nicht prüfbar"):
+        modi.setzen(THEMA, modi.HERMES_CODEX, repo=repo)
+    assert master.read_bytes() == vorher and modi.lesen() == {}
+
+
+def test_moduswahl_setzt_zwischenmarke_zurueck_wenn_entwerten_spaeter_valueerror_wirft(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _umgebung(tmp_path, monkeypatch)
+    master = _master_datei(repo)
+    besitz.schreiben(master, "codex vorgang-1 2026-10-16")
+    vorher = master.read_bytes()
+
+    def kaputt(*_a, **_k):
+        raise ValueError("Wettlauf")
+
+    monkeypatch.setattr(modi, "_offene_entwerten", kaputt)
+    with pytest.raises(modi.ModusFehler, match="Vorgangsliste nicht prüfbar"):
+        modi.setzen(THEMA, modi.HERMES_CODEX, repo=repo)
+    assert master.read_bytes() == vorher and modi.lesen() == {}
+
+
+@pytest.mark.parametrize("start_master,marke,erwarteter_besitzer", [
+    ("agy", f"agy 2026-12-07T18:00:00+00:00 assistent {THEMA} 20261207T174220Z-23e3933f", besitz.AGY),
+    ("codex", f"codex 2026-12-07T18:00:00+00:00 modus {THEMA}", besitz.CODEX),
+    ("claude", f"claude 2026-12-07T18:00:00+00:00 modus {THEMA}", besitz.CLAUDE),
+])
+def test_wechsel_auf_kontingent_erhaelt_aktiven_nicht_hermes_besitz(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    start_master: str, marke: str, erwarteter_besitzer: str,
+) -> None:
+    """Issue #278: Wechsel von festem agy/codex/claude auf kontingent überschreibt die aktive Besitzmarke nicht."""
+    repo = _umgebung(tmp_path, monkeypatch)
+    master = _master_datei(repo)
+    modi._speichern(modi.datei(), THEMA, modi.Profil(start_master, "workflow", None))
+    besitz.schreiben(master, marke)
+
+    ergebnis = modi.master_setzen(THEMA, modi.KONTINGENT, repo=repo)
+
+    assert ergebnis == modi.Profil(modi.KONTINGENT, "workflow", None)
+    assert modi.profil(THEMA).master == modi.KONTINGENT
+    assert besitz.lesen(master).strip() == marke
+    assert besitz.besitzer(besitz.lesen(master)) == erwarteter_besitzer
+    assert not modi.geschuetzt(THEMA, repo=repo)
+
+
+def test_wechsel_von_festem_hermes_auf_kontingent_setzt_besitz_weiterhin_auf_claude_zurueck(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Schutzgrenze #278: manueller Hermes-Besitz muss beim Wechsel auf kontingent per modus-reset aufgehoben werden."""
+    repo = _umgebung(tmp_path, monkeypatch)
+    master = _master_datei(repo)
+    modi.master_setzen(THEMA, "hermes", repo=repo)
+    assert modi.geschuetzt(THEMA, repo=repo)
+
+    modi.master_setzen(THEMA, modi.KONTINGENT, repo=repo)
+
+    text = besitz.lesen(master)
+    assert text.startswith("claude ") and "modus-reset" in text
+    assert not modi.geschuetzt(THEMA, repo=repo)
+
+
+def test_wechsel_agy_auf_kontingent_bei_wiederherstellungsfehler_bleibt_wiederholbar(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Crash-Recovery #278: schlägt das abschließende Schreiben fehl, steht die eigene Zwischenmarke und Recovery klappt."""
+    repo = _umgebung(tmp_path, monkeypatch)
+    master = _master_datei(repo)
+    marke = f"agy 2026-12-07T18:00:00+00:00 modus {THEMA}"
+    modi._speichern(modi.datei(), THEMA, modi.Profil("agy", "workflow", None))
+    besitz.schreiben(master, marke)
+    echt = besitz.vergleiche_und_schreibe
+    aufrufe = 0
+
+    def zweiter_scheitert(datei: Path, erwartet: str, neu: str) -> bool:
+        nonlocal aufrufe
+        aufrufe += 1
+        if aufrufe == 2:
+            raise OSError("synthetischer Schreibfehler")
+        return echt(datei, erwartet, neu)
+
+    monkeypatch.setattr(besitz, "vergleiche_und_schreibe", zweiter_scheitert)
+    with pytest.raises(modi.ModusFehler, match="Besitzmarke nicht wiederhergestellt"):
+        modi.master_setzen(THEMA, modi.KONTINGENT, repo=repo)
+
+    assert modi.ist_zwischenmarke(besitz.lesen(master), THEMA)
+    assert modi.geschuetzt(THEMA, repo=repo)
+
+    monkeypatch.setattr(besitz, "vergleiche_und_schreibe", echt)
+    modi.master_setzen(THEMA, modi.KONTINGENT, repo=repo)
+    assert not modi.ist_zwischenmarke(besitz.lesen(master), THEMA)
+    assert not modi.geschuetzt(THEMA, repo=repo)

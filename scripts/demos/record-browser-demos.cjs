@@ -1,10 +1,12 @@
 'use strict';
 
 /*
- * Records the two static browser projects as GIF demos — no screen recording, no network.
+ * Records browser demos as GIFs — no screen recording, and no request leaves this computer.
  *
  *   sonos     projects/sonos-music-drop/docs/demo.gif   (the volume-ducking simulation)
  *   squirrel  projects/squirrel-game/docs/demo.gif      (climb, steal the nut, new nut)
+ *   orbitdesk projects/orbitdesk/docs/demo.gif      (one task from issue to merge, invented data)
+ *   examtrainer projects/examtrainer/docs/demo.gif      (answer a bundled question, reveal the explanation)
  *
  * Every frame comes from the real page in a headless browser. Before a frame is kept, the script asserts the state
  * the frame is supposed to show, so a broken page fails the recording instead of producing a misleading GIF.
@@ -14,12 +16,16 @@
  * Setup (same pinned Playwright as CI, no install scripts, nothing added to the repository):
  *   npm install --prefix <dir> --ignore-scripts playwright@1.62.1 gifenc@1.0.3 pngjs@7.0.0
  *   NODE_PATH=<dir>/node_modules node scripts/demos/record-browser-demos.cjs [sonos] [squirrel]
+ * orbitdesk needs `pip install -e projects/orbitdesk` (set DEMO_PYTHON to that Python) and a graphics card: its 3D scene
+ * runs in real time, so two recordings are never byte-identical. The checks before each picture are the same every time.
  * Uses the installed Microsoft Edge by default; set DEMO_BROWSER_CHANNEL (e.g. "chrome") to use another channel.
  */
 
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
+const { spawn } = require('node:child_process');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright');
@@ -200,9 +206,161 @@ async function recordSquirrel(browser) {
   writeDemo('projects/squirrel-game/docs/demo.gif', encodeGif(frames));
 }
 
+/* Starts a local server, waits until its output matches, and always stops it again. */
+async function withServer(command, args, options, ready, use) {
+  const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], ...options });
+  let output = '';
+  child.stdout.on('data', data => { output += data; });
+  child.stderr.on('data', data => { output += data; });
+  child.on('error', error => { output += error.message; });
+  try {
+    for (let i = 0; i < 240 && !ready.test(output) && child.exitCode === null; i++) await new Promise(done => setTimeout(done, 250));
+    const match = ready.exec(output);
+    assert.ok(match, `server did not start: ${output.slice(0, 400)}`);
+    await use(match);
+  } finally {
+    child.kill();
+  }
+}
+
+/* A page that may only talk to one local server. */
+async function oneServerPage(browser, origin, options) {
+  const context = await browser.newContext({ permissions: [], serviceWorkers: 'block', ...options });
+  const external = [];
+  const errors = [];
+  await context.route('**/*', async route => {
+    const url = route.request().url();
+    if (url.startsWith(`${origin}/`) || url.startsWith('data:') || url.startsWith('blob:')) return route.continue();
+    external.push(url);
+    return route.abort('blockedbyclient');
+  });
+  const page = await context.newPage();
+  page.on('pageerror', error => errors.push(error.message));
+  const finish = async () => {
+    await context.close();
+    assert.deepEqual(external, [], `external requests were blocked: ${external.join(', ')}`);
+    assert.deepEqual(errors, [], `page errors: ${errors.join(' | ')}`);
+  };
+  return { page, finish };
+}
+
+async function recordOrbitdesk() {
+  const port = 8799;
+  const origin = `http://127.0.0.1:${port}`;
+  const script = path.join(ROOT, 'projects/orbitdesk/scripts/demo_server.py');
+  const env = { ...process.env, PYTHONIOENCODING: 'utf-8' };
+  await withServer(process.env.DEMO_PYTHON || 'python', ['-u', script, '--port', String(port)], { env }, /Token: (\w+)/, async ([, token]) => {
+    const browser = await chromium.launch({ channel: process.env.DEMO_BROWSER_CHANNEL || 'msedge', headless: true, args: ['--ignore-gpu-blocklist'] });
+    try {
+      const { page, finish } = await oneServerPage(browser, origin, { viewport: { width: 1200, height: 760 } });
+      await page.goto(`${origin}/leitwarte`);
+      await page.fill('#token', token);
+      await page.click('#token-ok');
+      const frames = [];
+      const film = async (count, delay) => {
+        for (let i = 0; i < count; i++) {
+          frames.push({ png: await page.screenshot({ caret: 'hide' }), delay });
+          await page.waitForTimeout(delay);
+        }
+      };
+      const hold = delay => { frames[frames.length - 1].delay = delay; };
+      const text = (selector, wanted) => page.waitForFunction(
+        ([where, what]) => document.querySelector(where).innerText.includes(what), [selector, wanted], { timeout: 60000 });
+      const next = async stage => {
+        const answer = await page.evaluate(async key => (await fetch('/demo/next', { headers: { Authorization: `Bearer ${key}` } })).json(), token);
+        assert.equal(answer.stage, stage);
+        await page.click('#stand-neu');
+        await page.waitForFunction(() => document.getElementById('stand-neu').textContent.includes('Stand '), null, { timeout: 60000 });
+      };
+
+      // 1. Planned: the task waits on the left.
+      await text('#sp-auftraege', '#12 Weather v2.1: Rain alert');
+      await page.waitForTimeout(5000);
+      await film(1, 200);
+      hold(2200);
+      // 2. Coding: the task leaves the list, its shuttle takes off.
+      await next('coding');
+      await page.waitForFunction(() => !document.getElementById('sp-auftraege').innerText.includes('#12 Weather'), null, { timeout: 60000 });
+      await film(14, 420);
+      hold(1600);
+      // 3. Pull request open, checks running.
+      await next('checks running');
+      await film(6, 420);
+      hold(1600);
+      // 4. Checks green: ready to land.
+      await next('ready to land');
+      await film(6, 420);
+      hold(1600);
+      // 5. Merged: it lands and appears on the right.
+      await next('merged');
+      await text('#sp-gelandet', '#12 Weather v2.1: Rain alert');
+      await film(16, 420);
+      hold(3000);
+      await finish();
+      keepFrames('orbitdesk', frames);
+      writeDemo('projects/orbitdesk/docs/demo.gif', encodeGif(frames));
+    } finally {
+      await browser.close();
+    }
+  });
+}
+
+async function recordExamtrainer(browser) {
+  const port = 8798;
+  const origin = `http://127.0.0.1:${port}`;
+  const folder = path.join(ROOT, 'projects/examtrainer');
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'examtrainer-demo-'));
+  const env = { ...process.env, PORT: String(port), EXAMTRAINER_DATA_DIR: data };
+  for (const name of ['OPENROUTER_API_KEY', 'GROQ_API_KEY', 'OPENAI_API_KEY']) delete env[name];
+  await withServer(process.execPath, ['server.mjs'], { cwd: folder, env }, new RegExp(String(port)), async () => {
+    const { page, finish } = await oneServerPage(browser, origin, { viewport: { width: 1100, height: 760 }, colorScheme: 'dark', reducedMotion: 'reduce' });
+    await page.goto(`${origin}/`);
+    const frames = [];
+    const shot = async delay => {
+      await page.waitForTimeout(250);
+      frames.push({ png: await page.screenshot({ caret: 'hide' }), delay });
+    };
+    const show = where => page.locator(where).first().evaluate(node => {
+      const header = document.querySelector('header').getBoundingClientRect().height;
+      window.scrollTo(0, window.scrollY + node.getBoundingClientRect().top - header - 12);
+    });
+    // 1. Start page, then the first bundled question in English.
+    await page.locator('[data-action="start-learn"]').waitFor();
+    await shot(1400);
+    await page.locator('[data-action="start-learn"]').click();
+    await page.locator('[data-action="toggle-multi"]').first().waitFor();
+    await page.locator('[data-action="toggle-lang"]').first().click();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await shot(3200);
+    // 2. Choose three answers.
+    await show('[data-action="toggle-multi"]');
+    for (const letter of ['A', 'B', 'C']) {
+      await page.locator('[data-action="toggle-multi"]').filter({ hasText: `${letter}.` }).first().click();
+      await shot(letter === 'C' ? 1400 : 600);
+    }
+    // 3. What an AI agent on this PC may read now: the open question, over the loopback API.
+    const agentView = await page.evaluate(async () => (await fetch('/api/current.md')).text());
+    assert.match(agentView, /ai103-agents-0001/, 'the local agent API returns the open question');
+    // 4. Reveal: result and explanation.
+    await page.locator('[data-action="reveal"]').click();
+    await page.waitForTimeout(400);
+    await shot(2200);
+    const height = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
+    let y = await page.evaluate(() => window.scrollY);
+    while (y < height) {
+      y = Math.min(height, y + 420);
+      await page.evaluate(to => window.scrollTo(0, to), y);
+      await shot(2600);
+    }
+    await finish();
+    keepFrames('examtrainer', frames);
+    writeDemo('projects/examtrainer/docs/demo.gif', encodeGif(frames));
+  });
+}
+
 async function main() {
   const wanted = process.argv.slice(2);
-  const all = { sonos: recordSonos, squirrel: recordSquirrel };
+  const all = { sonos: recordSonos, squirrel: recordSquirrel, orbitdesk: recordOrbitdesk, examtrainer: recordExamtrainer };
   const names = wanted.length ? wanted : Object.keys(all);
   for (const name of names) assert.ok(all[name], `unknown demo "${name}" (choose from: ${Object.keys(all).join(', ')})`);
   // Software rendering in sRGB. With GPU rasterisation, large gradient areas differed by one colour step between

@@ -1,13 +1,14 @@
 """Tests für das Senden (Attrappe statt `codex.exe`) und den festen Prompt."""
 import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from master_schalter import besitz, codex_senden, uebergabe, vorgaenge
-from master_schalter.auftrag import Auftrag
+from orbitdesk import assistent, automatik, besitz, codex_senden, uebergabe, vorgaenge
+from orbitdesk.auftrag import Auftrag
 
-THREAD = "01a12557-3bb3-7171-a021-53e6ac879534"
+THREAD = "016bccde-1234-7000-8000-000000000001"
 JETZT = datetime(2026, 10, 15, 12, 0, tzinfo=timezone.utc)
 ENDE = JETZT + timedelta(hours=3)
 PROGRAMM = "C:/werkzeuge/codex.exe"
@@ -19,9 +20,9 @@ DATEI = "geheime_datei.py"
 def umgebung(tmp_path, monkeypatch):
     repo = tmp_path / "repo"
     (repo / ".git").mkdir(parents=True)
-    monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(tmp_path / "daten"))
-    monkeypatch.setenv("MASTER_SCHALTER_REPO", str(repo))
-    monkeypatch.setenv("MASTER_SCHALTER_CODEX", PROGRAMM)
+    monkeypatch.setenv("ORBITDESK_DATEN", str(tmp_path / "daten"))
+    monkeypatch.setenv("ORBITDESK_REPO", str(repo))
+    monkeypatch.setenv("ORBITDESK_CODEX", PROGRAMM)
     return repo
 
 
@@ -74,6 +75,55 @@ def test_sendet_und_setzt_phase_gesendet(umgebung):
     assert aufrufe[0][1] == codex_senden.TIMEOUT_SEKUNDEN
 
 
+@pytest.fixture
+def resume_warnung(monkeypatch):
+    def queue(liste, **_kwargs):
+        assert liste[-1] == "--resume"
+        return subprocess.CompletedProcess(
+            liste,
+            returncode=0,
+            stdout="Message queued.\n",
+            stderr="Warning: message was queued, but could not resume thread.\n",
+        )
+
+    monkeypatch.setattr(assistent.codex_daemon, "sicherstellen", lambda _programm: True)
+    monkeypatch.setattr(codex_senden.subprocess, "run", queue)
+
+
+def test_direkter_versand_resume_warnung_bleibt_unklar(umgebung, resume_warnung):
+    auftrag = _auftrag()
+    erg, datei = _senden(umgebung, auftrag, None)
+
+    assert erg.phase == vorgaenge.WARTET_AUF_WECKUNG
+    assert vorgaenge.finden(auftrag.id).phase == vorgaenge.WARTET_AUF_WECKUNG
+    assert besitz.lesen(datei).startswith(f"codex {auftrag.id} ")
+
+
+def test_wechselassistent_resume_warnung_bleibt_unklar(umgebung, resume_warnung):
+    assert assistent._codex_senden(THREAD, "Technischer Testauftrag", None) == "unklar"
+    assert assistent._codex_senden(THREAD, "Technischer Testauftrag", None, weckphase=True) == vorgaenge.WARTET_AUF_WECKUNG
+
+
+def test_resume_warnung_frist_und_keine_zweite_queue(umgebung, resume_warnung):
+    auftrag = _auftrag()
+    erg, datei = _senden(umgebung, auftrag, None)
+    assert erg.phase == vorgaenge.WARTET_AUF_WECKUNG
+
+    automatik.bestaetigungen_pruefen(JETZT + timedelta(seconds=59), repo=umgebung, paare_liste=[])
+    assert vorgaenge.finden(auftrag.id).phase == vorgaenge.WARTET_AUF_WECKUNG
+    automatik.bestaetigungen_pruefen(JETZT + timedelta(seconds=60), repo=umgebung, paare_liste=[])
+
+    stand = vorgaenge.finden(auftrag.id)
+    assert (stand.phase, stand.fehler, stand.zeit) == ("unklar", vorgaenge.WECKUNG_UNBESTAETIGT, JETZT.isoformat())
+
+    def doppelt(*_args):
+        pytest.fail("Der alte Auftrag darf nicht erneut in die Queue gelangen")
+
+    nochmal = codex_senden.senden(auftrag, umgebung, datei, besitz.lesen(datei), JETZT, transport=doppelt)
+    assert nochmal.phase == "doppelt"
+    assert vorgaenge.finden(auftrag.id) == stand
+
+
 def test_argumentliste_genau(umgebung):
     gesehen = {}
 
@@ -85,7 +135,8 @@ def test_argumentliste_genau(umgebung):
 
     assert gesehen["liste"][:5] == [PROGRAMM, "queue", "--thread", THREAD, "--message"]
     assert gesehen["liste"][5] == codex_senden.prompt(_auftrag(), umgebung, erg.paket)
-    assert len(gesehen["liste"]) == 6
+    assert gesehen["liste"][6] == "--resume"       # Ausführungsauftrag A: Fortsetzung auch beim direkten Automatikweg
+    assert len(gesehen["liste"]) == 7
 
 
 def test_startfehler_ohne_prozess_setzt_nur_eigenen_besitz_zurueck(umgebung):
@@ -182,8 +233,9 @@ def test_programm_aus_der_umgebung(umgebung):
     assert codex_senden.programm() == PROGRAMM
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Ordner der Codex-App gibt es nur unter Windows")
 def test_programm_sucht_neuestes_codex_exe(umgebung, monkeypatch, tmp_path):
-    monkeypatch.delenv("MASTER_SCHALTER_CODEX")
+    monkeypatch.delenv("ORBITDESK_CODEX")
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "appdata"))
     alt = tmp_path / "appdata" / "OpenAI" / "Codex" / "bin" / "alt" / "codex.exe"
     neu = tmp_path / "appdata" / "OpenAI" / "Codex" / "bin" / "neu" / "codex.exe"

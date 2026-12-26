@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 
-from master_schalter import protokoll
+from orbitdesk import protokoll
 
 
 def test_schreiben_und_lesen_roundtrip(umgebung):

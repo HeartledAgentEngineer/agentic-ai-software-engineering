@@ -11,8 +11,8 @@ from datetime import datetime, timezone
 
 import pytest
 
-from master_schalter import alle, arbeitsweise, automatik, cli, kurz, modi, signale, zustand
-from master_schalter import uebersicht_modell as um
+from orbitdesk import alle, arbeitsweise, automatik, cli, kurz, modi, signale, zustand
+from orbitdesk import uebersicht_modell as um
 
 THEMA = "engineering"
 MARKE = "claude 2026-10-28T00:00:00+00:00 modus engineering"
@@ -303,7 +303,7 @@ def test_nur_modi_und_oberflaeche_rufen_setzen():
 
 @pytest.fixture
 def snap(umgebung, monkeypatch):
-    from master_schalter import signale
+    from orbitdesk import signale
     monkeypatch.setattr(signale, "alle_lesen", lambda jetzt=None: [signale.Kontingent("Claude", fehler="keine Daten"),
                                                                     signale.Kontingent("Codex", fehler="keine Daten")])
     return lambda: um.aufnehmen(datetime(2026, 10, 28, 9, 0, tzinfo=timezone.utc))

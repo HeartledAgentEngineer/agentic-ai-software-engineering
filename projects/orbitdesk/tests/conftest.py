@@ -6,10 +6,17 @@ from pathlib import Path
 
 import pytest
 
-from master_schalter import assistent_vorgaenge, besitz, claude_messen, modi, paare, zustand
+from orbitdesk import assistent_vorgaenge, besitz, claude_messen, codex_daemon, modi, issue_reihenfolge, orbi_harness, orbi_log, paare, sprach_agent, zustand
 
 THEMA = "engineering"
 THREAD = "00000000-0000-4000-8000-0000000000a1"
+
+
+@pytest.fixture(autouse=True)
+def _kein_echter_codex_daemon(monkeypatch):
+    """Sicherung: Tests starten nie einen echten `codex`-Prozess für den Daemon (Standard-Ausführer = Fake)."""
+    monkeypatch.setattr(codex_daemon, "_standard_ausfuehren", lambda liste, timeout: 1)
+    codex_daemon._zuruecksetzen()
 
 
 class Umgebung:
@@ -20,10 +27,10 @@ class Umgebung:
     def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self.daten = tmp_path / "daten"
         self.daten.mkdir()
-        monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(self.daten))
+        monkeypatch.setenv("ORBITDESK_DATEN", str(self.daten))
         self.repo = tmp_path / "repo"
         (self.repo / ".git").mkdir(parents=True)
-        monkeypatch.setenv("MASTER_SCHALTER_REPO", str(self.repo))
+        monkeypatch.setenv("ORBITDESK_REPO", str(self.repo))
         paare.setzen(THEMA, THREAD, paare.laufend_bilden(THEMA), aktiv=True)
 
     def master_datei(self, thema: str = THEMA) -> Path:
@@ -62,11 +69,11 @@ def umgebung(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Umgebung:
 def _keine_echten_chatquellen(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Das Chat-Register liest in KEINEM Test echte Quellen: alle fünf Pfade zeigen auf Nichtvorhandenes."""
     leer = tmp_path / "keine-chatquellen"
-    monkeypatch.setenv("MASTER_SCHALTER_CLAUDE_DESKTOP", str(leer / "claude-data"))
-    monkeypatch.setenv("MASTER_SCHALTER_CLAUDE_PROJEKTE", str(leer / "claude-projects"))
-    monkeypatch.setenv("MASTER_SCHALTER_CODEX_STATE", str(leer / "codex.sqlite"))
-    monkeypatch.setenv("MASTER_SCHALTER_HERMES_STATE", str(leer / "hermes.db"))
-    monkeypatch.setenv("MASTER_SCHALTER_AGY_HEIM", str(leer / "gemini"))
+    monkeypatch.setenv("ORBITDESK_CLAUDE_DESKTOP", str(leer / "claude-data"))
+    monkeypatch.setenv("ORBITDESK_CLAUDE_PROJEKTE", str(leer / "claude-projects"))
+    monkeypatch.setenv("ORBITDESK_CODEX_STATE", str(leer / "codex.sqlite"))
+    monkeypatch.setenv("ORBITDESK_HERMES_STATE", str(leer / "hermes.db"))
+    monkeypatch.setenv("ORBITDESK_AGY_HEIM", str(leer / "gemini"))
     monkeypatch.delenv("HERMES_HOME", raising=False)
 
 
@@ -83,7 +90,11 @@ def erneuerungen(monkeypatch: pytest.MonkeyPatch) -> list[int]:
         aufrufe.append(1)
         return False
 
+    def kein_token(*_args, **_kwargs) -> bool:
+        return False      # echter Refresh läuft nie; Tests, die ihn prüfen, setzen `claude_messen.token_erneuern` neu
+
     monkeypatch.setattr(claude_messen, "cli_erneuern", zaehlen)
+    monkeypatch.setattr(claude_messen, "token_erneuern", kein_token)
     return aufrufe
 
 
@@ -94,6 +105,23 @@ def _kein_echtes_codex_und_keine_echten_daten(tmp_path: Path, monkeypatch: pytes
 
     Beides zeigt auf Nichtvorhandenes unter `tmp_path`; Tests, die etwas Eigenes brauchen, setzen es selbst neu.
     """
-    monkeypatch.setenv("MASTER_SCHALTER_DATEN", str(tmp_path / "keine-echten-daten"))
-    monkeypatch.setenv("MASTER_SCHALTER_CODEX", str(tmp_path / "kein-codex" / "codex.exe"))
-    monkeypatch.setenv("MASTER_SCHALTER_CODEX_SESSIONS", str(tmp_path / "keine-codex-sitzungen"))
+    monkeypatch.setenv("ORBITDESK_DATEN", str(tmp_path / "keine-echten-daten"))
+    monkeypatch.setenv("ORBITDESK_CODEX", str(tmp_path / "kein-codex" / "codex.exe"))
+    monkeypatch.setenv("ORBITDESK_CODEX_SESSIONS", str(tmp_path / "keine-codex-sitzungen"))
+    monkeypatch.setattr(issue_reihenfolge, "PFAD", tmp_path / "keine-echte-reihenfolge.sqlite")
+    for k in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "OPENROUTER_TTS_KEY"):
+        monkeypatch.delenv(k, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _kein_echtes_audio_und_sauberer_orbi_zustand(monkeypatch: pytest.MonkeyPatch):
+    """Kein Test öffnet Mikrofon oder Lautsprecher: `sounddevice` ist ersetzt (Tests, die Audio brauchen, setzen eine
+    Attrappe). Kontext-Cache und Orbi-Logdatei beginnen und enden leer."""
+    monkeypatch.setattr(sprach_agent, "sd", None)
+    monkeypatch.setattr(sprach_agent, "audio_laden", lambda: sprach_agent.sd)
+    # #391: Kein Test startet Claude, Codex oder Antigravity (Kontingent); wer Prozesse braucht, gibt eine Attrappe mit.
+    monkeypatch.setattr(orbi_harness, "programm", lambda harness: None)
+    sprach_agent.kontext_cache_aktivieren(False)
+    yield
+    sprach_agent.kontext_cache_aktivieren(False)
+    orbi_log.schliessen()

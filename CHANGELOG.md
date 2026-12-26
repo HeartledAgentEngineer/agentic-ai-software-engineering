@@ -6,6 +6,10 @@ No SemVer release has been published yet.
 
 ## [Unreleased]
 
+- Synced `projects/orbitdesk` from the 0.5.1 snapshot to version 0.11.22 of the Lab (package `orbitdesk`, `master_schalter` stays as a forwarding name): control room page, Orbi assistant, landing order, MCP server. New English README with the issue-to-merge workflow, `scripts/demo_server.py` (invented data, read only) and a recorded demo that replaces the 0.7.12 recording. Fixed a crash when Orbi was asked about a single project. The coverage floor of the suite went from 88 % to 85 %, because the much larger code base is less densely tested (86.80 %).
+- `projects/examtrainer`: recorded demo and an overview of the AI features, including which ones need the Lab.
+- `scripts/demos/record-browser-demos.cjs` records both new demos.
+
 - Added `projects/examtrainer` (standalone zero-dependency local certification trainer for AI-103 / AI-200 / AI-300, version 1.8.2, without local chat and read-aloud bridges; 136 `node:test` tests, curated English README, dedicated `ExamTrainer · node:test` CI job bringing CI to 16 jobs, and Dependabot entry).
 
 - Synced `projects/concertify` to the current Lab `main` state (`concertify.py` replaces `app.py`, `routes/snapshots.py`, `services/blacklist_service.py`, `services/concert_ingest_service.py`, `external/eventim_api_client.py`, `external/song_title_filter.py`, `domain/show_elements.py`, cover search/upload, 369 pytest + 15 Node UI tests; added Concertify UI Node tests to CI; updated README and `docs/verification.md` test counts including `personal-ai-agent` 60 tests).

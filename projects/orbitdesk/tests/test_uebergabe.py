@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from master_schalter import uebergabe
+from orbitdesk import uebergabe
 
 JETZT = datetime(2026, 10, 14, 21, 50, 7, tzinfo=timezone.utc)
 GEHEIM = "GEHEIMER-DATEIINHALT-NICHT-UEBERNEHMEN"
@@ -161,32 +161,32 @@ def test_lange_statusliste_wird_gekuerzt(repo):
 
 
 def test_repo_wurzel_aus_umgebung(monkeypatch, tmp_path):
-    monkeypatch.setenv("MASTER_SCHALTER_REPO", str(tmp_path))
+    monkeypatch.setenv("ORBITDESK_REPO", str(tmp_path))
     assert uebergabe.repo_wurzel() == tmp_path
 
 
 def test_repo_wurzel_umgebung_kein_ordner_ist_fehler(monkeypatch, tmp_path):
-    monkeypatch.setenv("MASTER_SCHALTER_REPO", str(tmp_path / "gibt-es-nicht"))
+    monkeypatch.setenv("ORBITDESK_REPO", str(tmp_path / "gibt-es-nicht"))
     with pytest.raises(uebergabe.UebergabeFehler):
         uebergabe.repo_wurzel()
 
 
 def test_repo_wurzel_sucht_ab_quelldatei_nach_oben(monkeypatch, tmp_path):
-    monkeypatch.delenv("MASTER_SCHALTER_REPO", raising=False)
+    monkeypatch.delenv("ORBITDESK_REPO", raising=False)
     (tmp_path / "w" / ".git").mkdir(parents=True)
     quelle = tmp_path / "w" / "a" / "b" / "uebergabe.py"
     assert uebergabe.repo_wurzel(quelle) == tmp_path / "w"
 
 
 def test_repo_wurzel_git_als_datei_zaehlt(monkeypatch, tmp_path):
-    monkeypatch.delenv("MASTER_SCHALTER_REPO", raising=False)
+    monkeypatch.delenv("ORBITDESK_REPO", raising=False)
     (tmp_path / "w").mkdir()
     (tmp_path / "w" / ".git").write_text("gitdir: x", encoding="utf-8")
     assert uebergabe.repo_wurzel(tmp_path / "w" / "q" / "x.py") == tmp_path / "w"
 
 
 def test_ohne_wurzel_fehler_repo_nicht_gefunden(monkeypatch, tmp_path):
-    monkeypatch.delenv("MASTER_SCHALTER_REPO", raising=False)
+    monkeypatch.delenv("ORBITDESK_REPO", raising=False)
     # Ein Ordner ohne .git in allen Eltern lässt sich nicht garantieren – daher die Suche gezielt leer laufen lassen.
     monkeypatch.setattr(uebergabe, "_hat_git", lambda ordner: False)
     with pytest.raises(uebergabe.UebergabeFehler, match="Repo nicht gefunden"):

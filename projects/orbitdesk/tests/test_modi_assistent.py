@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from master_schalter import besitz, modi, vorgaenge, zustand
+from orbitdesk import besitz, modi, vorgaenge, zustand
 
 THEMA = "engineering"
 

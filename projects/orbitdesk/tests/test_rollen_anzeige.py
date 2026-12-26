@@ -9,8 +9,8 @@ import re
 
 import pytest
 
-from master_schalter import arbeitsweise, kurz, modi, pruefer_wahl, rollen, rollen_anzeige
-from master_schalter.rollen_anzeige import aufloesen
+from orbitdesk import arbeitsweise, kurz, modi, pruefer_wahl, rollen, rollen_anzeige
+from orbitdesk.rollen_anzeige import aufloesen
 
 LAGEN = ("1", "2A", "2B", "3", None)
 P = arbeitsweise.PROTOKOLL

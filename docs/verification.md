@@ -43,7 +43,7 @@ recorded for the suite in `ci.yml`, or when the report is missing. pytest-cov's 
 because it counts the test files too. Each floor is the exact share from the line counts in the table below, rounded
 down to a whole percent, minus one point against measurement noise. The table rounds to the nearest percent, so for
 concertify it shows 21 %, while 1,167 of 5,611 lines is 20.80 %, which gives a floor of 19 %. Floors are raised by hand
-when coverage grows; nothing raises them automatically. The script's 15 tests run in the lint job.
+when coverage grows; nothing raises them automatically. A lowered floor is named below with its reason. The script's 15 tests run in the lint job.
 
 **Recorded run:** [GitHub Actions run 44498434719](https://github.com/HeartledAgentEngineer/agentic-ai-software-engineering/actions/runs/44498434719)
 on 2026-11-19 for pull request #42, commit `16ecfee`, all jobs green.
@@ -60,6 +60,7 @@ on 2026-11-19 for pull request #42, commit `16ecfee`, all jobs green.
 | rag-knowledge-base | 13 passed | 17 % (112 of 676) | 15 % |
 
 **Later suite updates (measured locally and verified in PR CI on 2026-12-16):**
+- `orbitdesk` (2026-12-26, version 0.11.22 from the Lab, install line now also has `httpx`): 4,176 passed, 5 skipped. Three of the skipped tests check files that exist only in the Lab. Line coverage is 86.80 % (23,865 of 27,493 lines) and was 89 % of 10,319 lines before. The new code is less densely tested, above all the web server and the speech part. The floor was therefore **lowered from 88 % to 85 %**, by the rule above.
 - `concertify`: `369 passed, 2 skipped` (`pytest -q tests`) plus `15 passed` UI logic tests (`node --test tests/*.test.cjs`, run in the `JavaScript syntax` CI job).
 - `examtrainer`: `136 passed` (`npm test` → `node --test tests/*.test.mjs tests/abnahme/*.test.mjs`, dedicated `ExamTrainer · node:test` CI job).
 - `personal-ai-agent`: `60 passed` (`pytest -q tests`, including `tests/test_auszug_grenze.py` from #79).
