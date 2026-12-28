@@ -24,10 +24,10 @@ This directory contains the browser client of the Personal AI Agent. It is built
 - **Fixed Origin (`API_BASE = location.origin`)**: Earlier prototypes allowed overriding `api_base` via `localStorage`, which meant any injected script could redirect requests (including the API key) to an external host. `app.js` deletes any legacy `localStorage.api_base` entry on startup and strictly binds to `location.origin`.
 - **Loopback Meta-Tag Injection**: The backend injects the API key into `<meta name="agent-schluessel">` when serving `index.html` to a loopback client (`127.0.0.1` / `::1`). A single `window.fetch` wrapper in `app.js` attaches `X-API-Key` only to same-origin `/api/*` requests.
 
-### 2. Dual-Chat Architecture & Evolution to OrbitView (`conv_main` vs. `conv_code`)
+### 2. Dual-Chat Architecture (`conv_main` vs. `conv_code`)
 - The header button `#codechat-btn` toggles between two persistent conversation contexts:
   - **`💬` Main Assistant (`conv_main`)**: Everyday personal chat, memory lookup, archive search, and photo/note tools.
-  - **`</>` Coding Chat (`conv_code`)**: Originally built as an experimental on-device coding prototype routing to a local Termux session (`hermes_code` in `tmux`). Because running background autonomous coding daemons directly through the agent web app on a phone proved fragile and was never used productively, this slot is being retired in favor of **Live Voice Mode** and the upcoming mobile **OrbitView (MCP-connected OrbitDesk)** interface.
+  - **`</>` Coding Chat (`conv_code`)**: Originally built as an experimental on-device coding prototype routing to a local Termux session (`hermes_code` in `tmux`). Because running background autonomous coding daemons directly through the agent web app on a phone proved fragile and was never used productively, this slot is being retired in favor of voice input here and engineering work on the workstation with [OrbitDesk](../../orbitdesk/README.md).
 - An explicit status banner (`#chat-aktuell`) above the message list always displays which conversation is currently active and persists the selection across page reloads.
 
 ### 3. Live SSE Streaming, Collapsible Thought Bubbles & Zero-Jump Scroll (`app.js`)
@@ -52,14 +52,17 @@ This directory contains the browser client of the Personal AI Agent. It is built
 
 ## Run and check
 
-There is no separate build step. The backend serves this folder at `/` (`backend/app/main.py`, `StaticFiles`):
+There is no separate build step. In the full private service the backend serves this folder at `/`
+(`backend/app/main.py`, `StaticFiles`). That backend does not start in this excerpt, because private modules are left
+out (see the [backend README](../backend/README.md)), so the app cannot be used from this repository alone.
+
+What you can run here is the syntax check, from this folder:
 
 ```powershell
-cd ../backend
-uvicorn app.main:app --port 8080   # then open http://127.0.0.1:8080/
+node --check app.js
+node --check sw.js
 ```
 
-Configuration of the backend is described in the [backend README](../backend/README.md). The CI job
-"JavaScript syntax" runs `node --check` on `app.js` and `sw.js`; there are no automated UI tests.
+The CI job "JavaScript syntax" runs the same check; there are no automated UI tests.
 
 ← [Back to Personal AI Agent overview](../README.md)

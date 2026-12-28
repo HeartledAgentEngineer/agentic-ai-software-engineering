@@ -163,6 +163,8 @@ Every project here was built with AI coding agents (**Claude Code**, **OpenAI Co
 - **State lives in files.** Plans, journals and handover files make it possible to stop, switch tools or switch
   agents in the middle of a task.
 - **Code and docs in the same commit.** Documentation must not claim anything the code does not do.
+- **The texts are made the same way.** Agents draft most of the documentation, a model of another family reviews it,
+  and I decide what gets published.
 
 ## License
 

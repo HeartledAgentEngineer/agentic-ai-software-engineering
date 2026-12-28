@@ -6,6 +6,9 @@ Published states are listed under [Releases](https://github.com/HeartledAgentEng
 
 ## [Unreleased]
 
+- Corrected texts that claimed too much or were out of date: the frontend of the personal AI agent cannot be started from this excerpt, OrbitView was a plan, and `SECURITY.md` no longer speaks of a private preview (#51).
+- Added how the documentation itself is written (#51) and what ties a review to the exact files (#24).
+
 ## [v1.0.0] - 2026-12-28
 
 First numbered state of the showcase. The entries below collect everything since the changelog was introduced.
