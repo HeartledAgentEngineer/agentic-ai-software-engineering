@@ -95,6 +95,10 @@ needs a pull request ([#48](https://github.com/HeartledAgentEngineer/agentic-ai-
 - Formatting (`ruff format --check`) is currently enforced only for `.github/scripts` and `projects/cross-model-review`
   (added on 2026-11-21); the remaining Python projects are checked only with `ruff check` (`E9`, `F63`, `F7`, `F82`)
   and are not format-checked in CI yet.
+- Wider `ruff` rules apply folder by folder (since 2026-12-28): `F`, `I` and `B` (unused names, import order, likely
+  bugs) for `.github/scripts` and `projects/cross-model-review`, and `F` for `tools/readfree`, `tools/shotreader` and
+  `agent-setup`. The other Python projects do not meet them yet. They are copies from the Lab, so the findings have to
+  be fixed there first.
 - Static type checking (`mypy` 1.13.0) currently covers only `.github/scripts/ci_pinned_actions.py`,
   `.github/scripts/ci_test_report.py`, `.github/scripts/ci_release_readiness.py`,
   `.github/scripts/ci_aggregate_check.py`, `.github/scripts/ci_dependabot_coverage.py`,

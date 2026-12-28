@@ -43,6 +43,12 @@ jobs:
           python-version: "3.12"
       - run: pip install ruff==0.6.9
       - run: ruff check --output-format=github .
+      # Wider rules, folder by folder: F = unused names and imports, I = import order, B = likely bugs.
+      # Project copies follow once their source in the Lab is clean, otherwise the next export brings the findings back.
+      - name: Wider ruff rules (F, I, B · .github/scripts and cross-model-review)
+        run: ruff check --output-format=github --select E9,F,I,B .github/scripts projects/cross-model-review
+      - name: Wider ruff rules (F · readfree, shotreader and agent-setup)
+        run: ruff check --output-format=github --select E9,F tools/readfree tools/shotreader agent-setup
       - name: Format check (ruff · .github/scripts and cross-model-review)
         run: ruff format --check .github/scripts projects/cross-model-review
       - name: Self-tests of the CI scripts
@@ -250,9 +256,9 @@ jobs:
         with:
           node-version: "22"
           package-manager-cache: false
-      - name: Install Playwright in runner temp without install scripts
-        shell: pwsh
-        run: npm install --prefix "$env:RUNNER_TEMP/sonos-demo-browser" --ignore-scripts playwright@1.62.1
+      - name: Install Playwright from the lockfile without install scripts
+        working-directory: projects/sonos-music-drop
+        run: npm ci --ignore-scripts
       - name: State contract tests
         run: node --test projects/sonos-music-drop/demo/ducker.test.js
       - name: Showcase and local reference validation
@@ -262,7 +268,6 @@ jobs:
       - name: Browser QA in installed Edge
         shell: pwsh
         env:
-          NODE_PATH: ${{ runner.temp }}/sonos-demo-browser/node_modules
           SONOS_QA_DIR: ${{ runner.temp }}/sonos-demo-preview
         run: node projects/sonos-music-drop/demo/browser-check.cjs
 

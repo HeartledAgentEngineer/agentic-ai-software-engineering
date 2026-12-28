@@ -24,7 +24,7 @@ The levels are illustrative state only. The simulation does not detect speech, p
 
 ## Local checks
 
-From the repository root, run `node --test projects/sonos-music-drop/demo/ducker.test.js` and `node scripts/verify-showcase.mjs`. The optional `projects/sonos-music-drop/demo/browser-check.cjs` requires Playwright and a locally installed Microsoft Edge browser; set `SONOS_QA_DIR` to choose where its screenshots are written.
+From the repository root, run `node --test projects/sonos-music-drop/demo/ducker.test.js` and `node scripts/verify-showcase.mjs`. The optional `projects/sonos-music-drop/demo/browser-check.cjs` requires Playwright (`npm ci --ignore-scripts` in `projects/sonos-music-drop`) and a locally installed Microsoft Edge browser; set `SONOS_QA_DIR` to choose where its screenshots are written.
 
 The demo GIF is not drawn by hand. To record it again (Playwright and Microsoft Edge, as above):
 

@@ -6,6 +6,9 @@ Published states are listed under [Releases](https://github.com/HeartledAgentEng
 
 ## [Unreleased]
 
+- Wider `ruff` rules for the CI scripts, cross-model-review, readFREE, ShotReader and agent-setup (#49).
+- Pinned Playwright for the Sonos browser check in `package.json` with a lockfile, watched by Dependabot, instead of an ad hoc install in CI (#49).
+
 ## [v1.0.0] - 2026-12-28
 
 First numbered state of the showcase. The entries below collect everything since the changelog was introduced.
