@@ -26,4 +26,4 @@ Lab (main, public)
 
 ## Current release status
 
-No SemVer release (`vX.Y.Z`) has been published for this showcase repository yet. Do not create release tags or publish releases without explicit owner approval.
+The first SemVer release is **v1.0.0** (2026-12-28). It is tagged and published by hand after the gates above; nothing triggers a release automatically. The next release keeps v1.0.0 downloadable as the way back. Do not create release tags or publish releases without explicit owner approval.
