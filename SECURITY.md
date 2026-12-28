@@ -2,8 +2,8 @@
 
 ## Reporting a vulnerability
 
-For this private preview, report vulnerabilities directly to the repository owner.
-If private vulnerability reporting is available in a public version, use GitHub's **Report a vulnerability** form under Security → Advisories.
+GitHub's private vulnerability reporting is not enabled for this repository. Please open an issue that only asks for a
+private contact, and leave the details of the finding out of it.
 
 ## What protects this repository
 
