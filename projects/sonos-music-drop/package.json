@@ -1,0 +1,13 @@
+{
+  "name": "sonos-music-drop-demo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Browser check for the SonosMusicDrop simulation. The demo itself has no dependencies.",
+  "scripts": {
+    "test": "node --test demo/ducker.test.js",
+    "browser-check": "node demo/browser-check.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1"
+  }
+}

@@ -6,8 +6,11 @@ Published states are listed under [Releases](https://github.com/HeartledAgentEng
 
 ## [Unreleased]
 
+- Wider `ruff` rules for the CI scripts, cross-model-review, readFREE, ShotReader and agent-setup (#49).
+- Pinned Playwright for the Sonos browser check in `package.json` with a lockfile, watched by Dependabot, instead of an ad hoc install in CI (#49).
 - Corrected texts that claimed too much or were out of date: the frontend of the personal AI agent cannot be started from this excerpt, OrbitView was a plan, and `SECURITY.md` no longer speaks of a private preview (#51).
 - Added how the documentation itself is written (#51) and what ties a review to the exact files (#24).
+- Fixed a dead link in the OrbitDesk changelog; it now points to the page in the Lab.
 
 ## [v1.0.0] - 2026-12-28
 
