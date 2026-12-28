@@ -21,7 +21,7 @@ Lab (main, public)
 | 1. Required docs & workflow files present | Automated in CI and locally via `python .github/scripts/ci_release_readiness.py --repo-root .` | `README.md`, `SECURITY.md`, `CHANGELOG.md`, `docs/verification.md`, `docs/enterprise-rollout.md`, `docs/release-checklist.md`, `.github/workflows/ci.yml` |
 | 2. Hygiene scan (secrets/paths/markers) | Automated (`gitleaks` in CI + `ci_release_readiness.py` scan for conflict markers and non-placeholder `C:\Users\<user>` paths) | Script checks tracked text files; CI additionally runs `gitleaks`: new commits on a push or pull request, the full history on manual dispatch. Before a release, start the `CI` workflow by hand on `main` |
 | 3. SemVer & changelog verification | Automated on release prep via `python .github/scripts/ci_release_readiness.py --repo-root . --version vX.Y.Z` | Validates strict `vX.Y.Z` format and a populated `## [vX.Y.Z] - YYYY-MM-DD` section in `CHANGELOG.md` |
-| 4. Full CI & cross-model review | External / mandatory on exact commit | All 16 GitHub Actions jobs green + cross-model review `URTEIL: FREI` from another model family |
+| 4. Full CI & cross-model review | External / mandatory on exact commit | All 16 GitHub Actions jobs green + cross-model review `URTEIL: FREI` from another model family. The full commit ID identifies the reviewed files, because Git derives it from the content of every file |
 | 5. Rollback path & explicit owner approval | Human sign-off (never automated) | Prior release remains available for rollback; Sebastian explicitly approves publication |
 
 ## Current release status
