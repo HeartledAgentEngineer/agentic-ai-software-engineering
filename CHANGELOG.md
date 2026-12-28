@@ -2,9 +2,16 @@
 
 All notable changes to the public showcase repository (`agentic-ai-software-engineering`) are tracked here in Keep a Changelog + Semantic Versioning (`vX.Y.Z`) format.
 
-No SemVer release has been published yet.
+Published states are listed under [Releases](https://github.com/HeartledAgentEngineer/agentic-ai-software-engineering/releases).
 
 ## [Unreleased]
+
+## [v1.0.0] - 2026-12-28
+
+First numbered state of the showcase. The entries below collect everything since the changelog was introduced.
+
+- Set the release status in `docs/release-checklist.md` and `docs/enterprise-rollout.md`; project code is unchanged by the release (#94).
+- Corrected the description of the secret scan: push and pull request runs scan only their new commits, the full history is scanned on manual dispatch (#94).
 
 - Synced `projects/orbitdesk` from the 0.5.1 snapshot to version 0.11.22 of the Lab (package `orbitdesk`, `master_schalter` stays as a forwarding name): control room page, Orbi assistant, landing order, MCP server. New English README with the issue-to-merge workflow, `scripts/demo_server.py` (invented data, read only) and a recorded demo that replaces the 0.7.12 recording. Fixed a crash when Orbi was asked about a single project. The coverage floor of the suite went from 88 % to 85 %, because the much larger code base is less densely tested (86.80 %).
 - `projects/examtrainer`: recorded demo and an overview of the AI features, including which ones need the Lab.
