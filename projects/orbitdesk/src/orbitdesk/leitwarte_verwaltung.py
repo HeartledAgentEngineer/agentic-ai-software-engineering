@@ -235,7 +235,7 @@ def _chat_verbinden(thema: Any, wert: Any) -> um.Aktion:
         raise um.AktionAbgelehnt("Diesen Chat gibt es nicht mehr. Bitte die Ansicht neu öffnen.")
     if chat["thema"] and chat["thema"] != thema:
         raise um.AktionAbgelehnt(f"Der Chat gehört schon zum Projekt {chat['thema']}.")
-    werkzeug = chat["harness"].lower()
+    werkzeug = {"antigravity": "agy"}.get(chat["harness"].lower(), chat["harness"].lower())
     alte = [sid for _t, h, sid in chat_inspektor.gebundene_sitzungen(thema, harness=werkzeug) if sid != chat["sitzung"]]
 
     def lauf() -> um.Ergebnis:

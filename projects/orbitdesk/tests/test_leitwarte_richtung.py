@@ -52,7 +52,11 @@ for(const [links,...xyz] of [[0,1,0,0],[1,1,0,0],[1,1,0.3,0.5],[0,1,0.4,-1.5]]) 
     kurs=new THREE.Vector3(...xyz).normalize();
     s.orbit=links ? {kehre:{p:0.5,dx:0,dz:0,gier:Math.PI,tiefe:0,flach:true}} : null;
     const v=kurs.clone().multiplyScalar(links ? -1 : 1);
+    // #602: Im Stand liegt es waagerecht, egal wie schräg die Bahn dort ist. Erst im Flug folgt es ihr.
     for(let i=0;i<90;i++) { jetzt+=33; szene3dZeichnen(jetzt,rect,[s],1); }
+    const nase=new THREE.Vector3(1,0,0).applyQuaternion(szene3d.teile.probe.gruppe.quaternion);
+    assert.ok(Math.abs(nase.y)<0.01 && Math.abs(nase.z)<0.01, 'im Stand waagerecht');
+    for(let i=0;i<90;i++) { jetzt+=33; punkt.addScaledVector(v,0.033); szene3dZeichnen(jetzt,rect,[s],1); }
     const teil=szene3d.teile.probe, gruppe=teil.gruppe;
     gruppe.updateMatrixWorld(true);
     const jets=gruppe.children.filter(m=>m.material===teil.duese);
@@ -82,11 +86,14 @@ szene3dZeichnen(0,rect,[s],1);
 assert.ok(szene3d.teile.probe.materialien.every(m=>m.mat.name==='Licht' || m.mat.color.equals(m.farbe)));
 // #443: Triebwerk und Lichter tragen die Programmfarbe; ohne arbeitendes Programm sind sie aus.
 const licht=szene3d.teile.probe.materialien.find(m=>m.mat.name==='Licht').mat;
-assert.equal(licht.emissive.getHexString(),'46d17a'); assert.ok(licht.emissiveIntensity>0);
+const satt=(f,soll)=>{const a=f.getHSL({}), b=new THREE.Color(soll).getHSL({}); assert.ok(Math.abs(a.h-b.h)<0.01 && a.s>0.99);};      // #523: gleicher Farbton, volle Sättigung
+satt(licht.emissive,'#46d17a'); satt(szene3d.teile.probe.duese.uniforms.ton.value,'#46d17a');
+assert.equal(szene3d.teile.probe.scheine.length,6); for(const l of szene3d.teile.probe.scheine) { satt(l.mat.color,'#46d17a'); } assert.ok(licht.emissiveIntensity>0);
 ton='#5fb0ff'; szene3dZeichnen(0,rect,[s],1);
-assert.equal(licht.emissive.getHexString(),'5fb0ff');
+satt(licht.emissive,'#5fb0ff');
 ton=''; for(let i=0;i<60;i++) szene3dZeichnen(jetzt+=33,rect,[s],1);
 assert.equal(licht.emissiveIntensity,0); assert.ok(szene3d.teile.probe.duese.uniforms.staerke.value<0.01);
+assert.ok(szene3d.teile.probe.scheine.every(l=>l.mat.opacity<0.01));
 szene3dZeichnen(0,rect,[],1);
 assert.equal(Object.keys(szene3d.teile).length,0);
 """

@@ -188,6 +188,20 @@ def bestaetigen(chat_werkzeug: str, kennung: str, thema: str) -> str:
     return schluessel
 
 
+def ersetzen(werkzeug: str, alt: str, neu: str, thema: str) -> None:
+    """Den Chat eines Themas in einem Schritt austauschen (#547). So sind nie zwei oder gar keiner verbunden."""
+    alter, neuer, thema = _schluessel(werkzeug, alt), _schluessel(werkzeug, neu), _thema(thema)
+    if werkzeug == "codex":
+        raise ZuordnungFehler("Codex-Chats hängen am Paar")
+    with zustand.sperre():
+        inhalt = zuordnung_lesen()
+        if inhalt.get(alter) != thema or inhalt.get(neuer, thema) != thema:
+            raise ZuordnungFehler("Zuordnung hat sich geändert")
+        del inhalt[alter]
+        inhalt[neuer] = thema
+        _zuordnung_schreiben(inhalt)
+
+
 def aufheben(werkzeug: str, kennung: str) -> bool:
     """Bestätigung entfernen; `True`, wenn es eine gab. Ein vorhandenes Paar bleibt unberührt
     (für Codex-Chats gibt es keine Bestätigung außerhalb des Paars)."""

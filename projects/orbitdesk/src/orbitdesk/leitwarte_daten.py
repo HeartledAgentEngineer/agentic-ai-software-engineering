@@ -27,7 +27,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from . import chat_inspektor, leitwarte_aktivitaet, leitwarte_bindung, protokoll, signale, umgebungsvariablen
+from . import chat_inspektor, leitwarte_aktivitaet, leitwarte_bindung, leitwarte_technik as lt, protokoll, signale, umgebungsvariablen
 from .entscheidungen import atomar_schreiben
 
 Runner = Callable[[list[str], Path], str]
@@ -36,7 +36,7 @@ GH_NACHLADEN_BIS = 180.0       # so lange gilt der letzte Stand, während GitHub
 GH_LIMIT = 60
 GH_FRIST_SEKUNDEN = 12.0
 
-_cache: dict[tuple[str, ...], tuple[float, Any]] = {}
+_cache: dict[tuple[str, ...], tuple[float, Any, str]] = {}
 _cache_sperre = threading.Lock()
 
 
@@ -143,8 +143,10 @@ def _commits(pfad: Path, anzahl: int, *mehr: str) -> list[dict[str, Any]]:
 def commits_der_aufgabe(repo: Path, name: str, runner: Runner = _ausfuehren) -> dict[str, Any]:
     """Alle Commits eines Arbeitsordners samt Dateien (#451). Der Aufrufer nennt nur den Ordnernamen, nie einen Pfad."""
     leer: dict[str, Any] = {"commits": [], "ordner": "", "mehr": 0}
-    offen, _ = _filtern(worktrees_lesen(repo, runner, lokal=True))
-    ziel = next((w for w in offen if w["name"] == name and w.get("branch") not in ("", "main", "detached")), None)
+    baeume = worktrees_lesen(repo, runner, lokal=True)
+    technik = lt.eigene(baeume, _sensibel)      # #539: Code des Personal AI Agent ist frei, andere gesperrte Themen nicht
+    offen, _ = _filtern(baeume)
+    ziel = next((w for w in offen + technik if w["name"] == name and w.get("branch") not in ("", "main", "detached")), None)
     if ziel is None:
         return dict(leer, grund="Zu diesem Ordner gibt es gerade keine Aufgabe.")
     try:
@@ -234,18 +236,23 @@ def _nachladen(schluessel, art, felder, repo, runner, uhr, zustand, limit, siche
 
 def _gh_json(art: str, felder: str, repo: Path, runner: Runner, uhr: Callable[[], float],
              zustand: str = "open", limit: int = GH_LIMIT,
-             bei_alt: Callable[[str, Exception], None] | None = None, frisch: bool = False) -> list[dict[str, Any]]:
+             bei_alt: Callable[[str, Exception], None] | None = None, frisch: bool = False,
+             abruf: list[str] | None = None) -> list[dict[str, Any]]:
     schluessel = (str(repo), art, felder, zustand, str(limit))
     jetzt = uhr()
     with _cache_sperre:
         treffer = _cache.get(schluessel)
         if treffer is not None and jetzt - treffer[0] < GH_CACHE_SEKUNDEN:
+            if abruf is not None:
+                abruf.append(treffer[2])
             return treffer[1]
         if treffer is not None and not frisch and runner is _ausfuehren and jetzt - treffer[0] < GH_NACHLADEN_BIS:
             if schluessel not in _laedt:
                 _laedt.add(schluessel)
                 threading.Thread(target=_nachladen, args=(schluessel, art, felder, repo, runner, uhr, zustand, limit, bei_alt is not None),
                                  daemon=True).start()
+            if abruf is not None:
+                abruf.append(treffer[2])
             return treffer[1]
     try:
         while True:
@@ -263,10 +270,13 @@ def _gh_json(art: str, felder: str, repo: Path, runner: Runner, uhr: Callable[[]
         if alt is None and gesichert is None:
             raise
         if bei_alt:
-            bei_alt(gesichert[0] if gesichert else "", exc)
+            bei_alt(alt[2] if alt else gesichert[0], exc)
         return alt[1] if alt else gesichert[1]
     with _cache_sperre:
-        _cache[schluessel] = (jetzt, daten)
+        zeit = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+        _cache[schluessel] = (jetzt, daten, zeit)
+    if abruf is not None:
+        abruf.append(zeit)
     if bei_alt:
         _sichern(schluessel, daten)
     return daten
@@ -277,7 +287,7 @@ def github_verwerfen(repo: Path) -> None:
     with _cache_sperre:
         for schluessel, eintrag in list(_cache.items()):
             if schluessel[0] == str(repo) and len(schluessel) == 5:
-                _cache[schluessel] = (float("-inf"), eintrag[1])
+                _cache[schluessel] = (float("-inf"), eintrag[1], eintrag[2])
 
 
 def issues_verwerfen() -> None:
@@ -440,8 +450,8 @@ def pr_eintrag(p: dict[str, Any]) -> dict[str, Any]:
 
 
 def prs_lesen(repo: Path, runner: Runner = _ausfuehren, uhr: Callable[[], float] = time.monotonic,
-              bei_alt: Callable[[str, Exception], None] | None = None) -> list[dict[str, Any]]:
-    return [pr_eintrag(p) for p in _gh_json("pr", PR_FELDER, repo, runner, uhr, bei_alt=bei_alt)]
+              bei_alt: Callable[[str, Exception], None] | None = None, abruf: list[str] | None = None) -> list[dict[str, Any]]:
+    return [pr_eintrag(p) for p in _gh_json("pr", PR_FELDER, repo, runner, uhr, bei_alt=bei_alt, abruf=abruf)]
 
 
 _KURZ_ABSCHNITT = re.compile(r"^#{2,3}[ \t]*Kurzfassung[ \t]*$(.*?)(?=^#{1,3}[ \t]|\Z)", re.M | re.S | re.I)
@@ -476,12 +486,13 @@ def kurzfassung(text: Any) -> dict[str, Any] | None:
 
 def issues_lesen(repo: Path, runner: Runner = _ausfuehren, uhr: Callable[[], float] = time.monotonic,
                  bei_alt: Callable[[str, Exception], None] | None = None) -> list[dict[str, Any]]:
-    roh = _gh_json("issue", "number,title,body,labels,updatedAt,url", repo, runner, uhr, limit=100, bei_alt=bei_alt)
+    roh = _gh_json("issue", "number,title,body,labels,createdAt,updatedAt,url", repo, runner, uhr, limit=100, bei_alt=bei_alt)
     return [{
         "nummer": i.get("number"),
         "titel": i.get("title", ""),
         "kurz": kurzfassung(i.get("body")),
         "labels": [l.get("name", "") for l in i.get("labels") or []],
+        "erstellt": i.get("createdAt", ""),
         "aktualisiert": i.get("updatedAt", ""),
         "url": _github_url(i.get("url")),
     } for i in roh]
@@ -671,7 +682,7 @@ def wechsel_lesen(lesen_fn: Callable[[], list[dict[str, Any]]] = protokoll.lesen
 
 def _filtern(eintraege: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
     offen = [e for e in eintraege if not _sensibel(e.get("projekt", ""))
-             and not (e.get("name", "").startswith("wt-") and _sensibel(e["name"][3:]))]
+             and not (e.get("name", "").lower().startswith("wt-") and _sensibel(e["name"].lower()[3:]))]
     return offen, len(eintraege) - len(offen)
 
 
@@ -702,7 +713,14 @@ def board_daten(
             return []
 
     ergebnis["themen"] = quelle("themen", themen_fn)
-    worktrees, w_sensibel = _filtern(quelle("worktrees", lambda: worktrees_lesen(repo, runner, lokal=True)))
+    baeume = quelle("worktrees", lambda: worktrees_lesen(repo, runner, lokal=True))
+    worktrees, w_sensibel = _filtern(baeume)
+    technik: dict[str, Any] = {"worktrees": [], "prs": [], "gelandet": []}      # #529: eigener Auszug, nie in den Listen oben
+    for w in lt.eigene(baeume, _sensibel):
+        pfad = w.get("pfad")
+        if runner is _ausfuehren and pfad and not w.get("gesperrt") and w.get("branch") not in ("", "main", "detached"):
+            w = dict(w, **arbeitsstand(Path(pfad), w["branch"]))
+        technik["worktrees"].append(lt.auszug(w, lt.BAUM))
     for w in worktrees:
         pfad = w.pop("pfad", None)
         if (runner is _ausfuehren and pfad and not w.get("gesperrt")
@@ -715,13 +733,19 @@ def board_daten(
         fehler.append(f"prs: {type(exc).__name__}")
         prs_alt.append(zeit)
 
-    prs, p_sensibel = _filtern(quelle("prs", lambda: prs_lesen(repo, runner, uhr, bei_alt=prs_veraltet)))
-    for p in prs:
+    abruf: list[str] = []
+    alle_prs = quelle("prs", lambda: prs_lesen(repo, runner, uhr, bei_alt=prs_veraltet, abruf=abruf))
+    prs, p_sensibel = _filtern(alle_prs)
+    technik_prs = lt.eigene(alle_prs, _sensibel)
+    for p in prs + technik_prs:
         # Die Liste ist bis zu 60 s alt, bei gestörtem GitHub Stunden: Was schon in main liegt, wartet nicht mehr.
         oid = p.pop("oid", "")
+        p["pr_commit"] = oid[:7] if re.fullmatch(r"[0-9a-f]{40}", str(oid or "")) else ""
         if p["ci"] == "gruen" and not p["entwurf"] and in_main_enthalten(repo, oid, runner):
             p["merge"] = "gelandet"
         p["landung"] = landestand(p, prs_alt[0] if prs_alt else None)
+    ergebnis["github_abruf"] = next(iter(prs_alt or abruf), "")
+    technik["prs"] = [lt.auszug(p, lt.PR) for p in technik_prs]
 
     def issues_alt(zeit: str, exc: Exception) -> None:
         fehler.append(f"issues: {type(exc).__name__}")   # sperrt Starts, bis die Liste wieder frisch ist
@@ -732,15 +756,18 @@ def board_daten(
                     landereihe=landereihe(prs, prs_alt[0] if prs_alt else None))
     ergebnis["wechsel"] = quelle("wechsel", wechsel_fn)
     if gelandet:
-        ergebnis["gelandet"], g_sensibel = _filtern(quelle("gelandet", lambda: gelandet_lesen(repo, runner, uhr)))
+        alle_gelandet = quelle("gelandet", lambda: gelandet_lesen(repo, runner, uhr))
+        ergebnis["gelandet"], g_sensibel = _filtern(alle_gelandet)
+        technik_gelandet = lt.eigene(alle_gelandet, _sensibel)
         ergebnis["sensibel_anzahl"] += g_sensibel
         try:
             hier = set(runner(["git", "for-each-ref", "--format=%(refname:short)", "refs/heads"], repo).split())
         except Exception:  # noqa: BLE001 - ohne Branchliste zählen nur die Arbeitsordner
             hier = set()
-        hier |= {w["branch"] for w in worktrees}
-        for p in ergebnis["gelandet"]:      # #426: Arbeitsordner oder Branch liegt noch auf diesem PC
+        hier |= {w["branch"] for w in worktrees + technik["worktrees"]}
+        for p in ergebnis["gelandet"] + technik_gelandet:      # #426: Arbeitsordner oder Branch liegt noch auf diesem PC
             p["aufzuraeumen"] = p["branch"] in hier
+        technik["gelandet"] = [lt.auszug(p, lt.GELANDET) for p in technik_gelandet]
     if kontingent_fn is not None:
         ergebnis["kontingente"] = quelle("kontingente", kontingent_fn)
     if abos_fn is not None:
@@ -756,6 +783,8 @@ def board_daten(
         ergebnis["aktivitaet"] = leitwarte_aktivitaet.worktree_zuordnen(
             quelle("aktivitaet", aktivitaet_fn), {str(w.get("name", "")) for w in worktrees if w.get("name")})
     ergebnis["belegungen"] = leitwarte_bindung.belegungen(ergebnis)
+    if any(technik.values()):
+        ergebnis["technik"] = dict(technik, belegungen=lt.belegungen(technik, issues, []))
     ergebnis["fehler"] = fehler
     return ergebnis
 

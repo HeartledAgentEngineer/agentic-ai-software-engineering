@@ -122,7 +122,7 @@ def test_knopf_zeigt_arbeit_uhrzeit_und_fehlendes_github():
     erg = _node("""
 var board = null, meldung = [], k = { klassen: {}, classList: { toggle(n, an) { k.klassen[n] = an; } }, addEventListener(n, f) { this.klick = f; } };
 var el = () => k, uhrzeit = () => "08:31", token = () => "t", fehlerZeigen = t => meldung.push(t), rufe = 0, antwort;
-var boardUebernehmen = b => { board = b; standKnopfZeigen(); };
+var folgeLauf = {}, folgeBewahren = b => b, boardUebernehmen = b => { board = b; standKnopfZeigen(); };
 var fetch = (url, o) => { rufe++; return new Promise(f => setTimeout(() => f({ ok: true, json: async () => antwort }), 5)); };
 """ + teil + """
 (async function () {

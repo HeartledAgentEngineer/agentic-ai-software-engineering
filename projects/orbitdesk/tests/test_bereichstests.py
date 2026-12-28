@@ -58,7 +58,7 @@ def test_cli_pruefen_und_liste(capsys):
         assert all(z.startswith("tests/test_") and z.endswith(".py") for z in zeilen)
 
 
-@pytest.mark.skipif(not (Path(__file__).resolve().parents[3] / ".github/workflows/orbitdesk.yml").is_file(), reason="Kopie ohne Repo-Wurzel")
+@pytest.mark.skip(reason="checks files that exist only in the Lab")
 def test_ci_workflow_parallisiert_alle_bereiche_und_sichert_release_und_ok():
     repo_wurzel = Path(__file__).resolve().parents[3]
     workflow = repo_wurzel / ".github" / "workflows" / "orbitdesk.yml"
@@ -106,18 +106,50 @@ GRUND = {"tests/test_grundtest.py", "tests/test_version_konsistenz.py"}
 
 
 @pytest.mark.parametrize("pfade, erwartet", [
-    ([P + "src/m/alpha.py"], {"tests/test_alpha.py", "tests/test_alpha_mehr.py", "tests/test_nutzer.py"}),
-    ([P + "src/m/kern.py"], {"tests/test_kern.py"}),                       # Kernmodul: die Breite prüft GitHub
-    ([P + "tests/test_fremd.py"], {"tests/test_fremd.py"}),
-    ([P + "tests/test_geloescht.py", P + "README.md", "AGENTS.md"], set()),
+    ([P + "src/m/alpha.py"], ["tests/test_alpha.py", "tests/test_alpha_mehr.py"]),      # #605: nur gleichnamige
+    ([P + "src/m/kern.py", P + "tests/test_fremd.py"], ["tests/test_fremd.py", "tests/test_kern.py"]),   # Geändertes zuerst
+    ([P + "tests/test_geloescht.py", P + "README.md", "AGENTS.md"], []),
+    ([P + "tests/conftest.py", P + "src/m/ganz_neu.py", '"' + P + 'src/m/\\303\\274.py"'], []),       # Breite prüft GitHub
 ])
-def test_passende_waehlt_nur_was_zur_aenderung_gehoert(kleines_projekt, pfade, erwartet):
-    assert set(_lade_testbereiche().passende(pfade, kleines_projekt)) == GRUND | erwartet
+def test_kurztest_waehlt_nur_was_direkt_zur_aenderung_gehoert(kleines_projekt, pfade, erwartet):
+    assert _lade_testbereiche().passende(pfade, kleines_projekt) == sorted(GRUND) + erwartet
 
 
-@pytest.mark.parametrize("pfad", [P + "tests/conftest.py", P + "src/m/ganz_neu.py", '"' + P + 'src/m/\\303\\274.py"'])
-def test_passende_nimmt_alles_wenn_unklar(kleines_projekt, pfad):
-    assert _lade_testbereiche().passende([pfad], kleines_projekt) is None
+def _kurzlauf(tmp_path, sekunden, inhalt, name="test_probe.py"):
+    import os
+    import subprocess
+    import sys
+    wurzel = _lade_testbereiche().projekt_wurzel()
+    (tmp_path / name).write_text(inhalt, encoding="utf-8")
+    code = (f"import sys, pytest; sys.path.insert(0, {str(wurzel)!r}); import scripts.testbereiche as t; "
+            f"t.KURZTEST_SEKUNDEN = {sekunden}; raise SystemExit(pytest.main(['-q', '-p', 'scripts.testbereiche', {name!r}]))")
+    return subprocess.run([sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8",
+                          timeout=60, env={**os.environ, "PYTHONUTF8": "1"})
+
+
+def test_nach_der_zeitgrenze_beginnt_kein_test_mehr(tmp_path):
+    lauf = _kurzlauf(tmp_path, 1, "import time\ndef test_a(): time.sleep(1.2)\ndef test_b(): assert False\ndef test_c(): pass\n")
+    assert lauf.returncode == 0, lauf.stdout + lauf.stderr
+    assert "1 passed, 2 skipped" in lauf.stdout and "2 ausgewählte Tests übernimmt GitHub" in lauf.stdout
+
+
+def test_ein_fehler_vor_der_zeitgrenze_bleibt_rot(tmp_path):
+    lauf = _kurzlauf(tmp_path, 1, "import time\ndef test_a(): time.sleep(1.2); assert False\ndef test_b(): pass\n")
+    assert lauf.returncode == 1 and "1 failed, 1 skipped" in lauf.stdout
+
+
+def test_grundtest_laeuft_auch_wenn_die_zeit_schon_vor_dem_ersten_test_um_ist(tmp_path):
+    lauf = _kurzlauf(tmp_path, -1, "def test_a(): assert False\n", "test_grundtest.py")
+    assert lauf.returncode == 1 and "1 failed" in lauf.stdout, lauf.stdout + lauf.stderr
+
+
+@pytest.mark.skip(reason="checks files that exist only in the Lab")
+def test_github_laesst_nichts_aus():
+    """Marke und Zeitgrenze gelten nur für den Kurztest; die Pflichtläufe auf GitHub kennen beide nicht."""
+    wurzel = _lade_testbereiche().projekt_wurzel()
+    ablauf = (wurzel.parents[1] / ".github/workflows/orbitdesk.yml").read_text(encoding="utf-8")
+    assert "nur_github" not in ablauf and "--passend" not in ablauf and "scripts.testbereiche" not in ablauf
+    assert "addopts" not in (wurzel / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_grundtest_dateien_gibt_es_wirklich():

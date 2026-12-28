@@ -58,6 +58,8 @@ SAETZE = [
     ("Schalte Chat mitgeben aus", "schalter_stellen", {"schalter": "chat_mitgeben", "wert": "aus"}),
     ("Schalte den automatischen Programmwechsel für alpha ein", "schalter_stellen", {"schalter": "wechsel", "wert": "an", "thema": "alpha"}),
     ("Schalte nächste Aufgabe starten bei alpha an", "schalter_stellen", {"schalter": "naechste_aufgabe", "wert": "an", "thema": "alpha"}),
+    ("Schalte Codex Ziel bei alpha aus", "schalter_stellen", {"schalter": "ziel_nach_limit", "wert": "aus", "thema": "alpha"}),
+    ("Schalte Orbis Antworten bei alpha aus", "schalter_stellen", {"schalter": "orbi_antwortet", "wert": "aus", "thema": "alpha"}),
     ("Schalte Pull Requests zu Ende bringen für alpha an", "schalter_stellen", {"schalter": "pull_requests", "wert": "an", "thema": "alpha"}),
     ("Schalte Weiter, sobald frei bei alpha an", "schalter_stellen", {"schalter": "weiter_wenn_frei", "wert": "an", "thema": "alpha"}),
     ("Stell die Wechsel-Schwelle auf 90 Prozent", "schalter_stellen", {"schalter": "schwelle", "wert": "90"}),

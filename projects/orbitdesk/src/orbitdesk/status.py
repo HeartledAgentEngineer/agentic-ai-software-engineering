@@ -23,6 +23,7 @@ from . import modi
 from .signale import _atomar_schreiben, daten_ordner
 
 ARBEITET, RUHT = "arbeitet", "ruht"
+LIMIT_EREIGNIS = "LimitErreicht"      # #545: `ruht`, weil Claude Code selbst „Limit erreicht“ gemeldet hat
 ZUSTAENDE = (ARBEITET, RUHT)
 WERKZEUGE = ("claude", "hermes", "codex", "agy")
 DROSSEL_SEKUNDEN = 60.0
@@ -75,6 +76,39 @@ def lesen(werkzeug: str, kennung: str) -> tuple[str, datetime] | None:
         return _roh_lesen(datei(werkzeug, kennung))
     except StatusFehler:
         return None
+
+
+def limit_seit(werkzeug: str, kennung: str) -> datetime | None:
+    """Zeit der Limit-Meldung, solange der Chat danach nichts anderes mehr gemeldet hat (#545)."""
+    try:
+        return _limit_zeit(datei(werkzeug, kennung))
+    except StatusFehler:
+        return None
+
+
+def _limit_zeit(pfad: Path) -> datetime | None:
+    stand = _roh_lesen(pfad)
+    if stand is None or stand[0] != RUHT:
+        return None
+    try:
+        return stand[1] if json.loads(pfad.read_text(encoding="utf-8")).get("ereignis") == LIMIT_EREIGNIS else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def limit_meldungen(werkzeug: str, ab: datetime) -> dict[str, datetime]:
+    """Offene Limit-Meldungen je Chat (Dateiname → Zeit), nicht älter als `ab`."""
+    gefunden = {}
+    for pfad in ordner().glob(f"{werkzeug}-*.json"):
+        try:
+            if pfad.stat().st_mtime < ab.timestamp():
+                continue
+        except OSError:
+            continue
+        zeit = _limit_zeit(pfad)
+        if zeit is not None and zeit >= ab:
+            gefunden[pfad.name] = zeit
+    return gefunden
 
 
 def schreiben(werkzeug: str, kennung: str, stand: str, ereignis: str,

@@ -26,7 +26,8 @@ TEST_MUSTER = re.compile(r"\b(pytest|unittest|vitest|jest|node\s+--test|npm\s+(r
                          re.IGNORECASE)
 
 SUCHEN = {"read", "grep", "glob", "ls", "notebookread", "read_file", "list_dir", "search", "view_image", "file_search"}
-SCHREIBEN = {"edit", "write", "multiedit", "notebookedit", "apply_patch", "write_file", "edit_file", "str_replace"}
+SCHREIBEN = {"edit", "write", "multiedit", "notebookedit", "apply_patch", "write_file", "edit_file", "str_replace",
+             "replace_file_content", "multi_replace_file_content", "write_to_file"}
 PLANEN = {"todowrite", "update_plan", "enterplanmode", "exitplanmode", "taskcreate", "taskupdate"}
 RECHERCHE = {"websearch", "webfetch", "web_search", "web_fetch"}
 DELEGIEREN = {"task", "agent"}
@@ -128,6 +129,22 @@ def letzte_taetigkeit(datei: Path) -> dict[str, str] | None:
                 return {"art": "auswerten", "text": TEXTE["auswerten"]}
             if obj["type"] == "assistant" and any(isinstance(b, dict) and b.get("type") == "text" for b in bloecke):
                 return {"art": "wartet", "text": TEXTE["wartet"]}
+            continue
+        # Antigravity: {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": ..., "args": ...}]} (#473)
+        if obj.get("type") == "PLANNER_RESPONSE":
+            calls = obj.get("tool_calls")
+            if isinstance(calls, list) and calls:
+                letzter = calls[-1]
+                if isinstance(letzter, dict):
+                    tname = str(letzter.get("name") or "")
+                    targs = letzter.get("args") if isinstance(letzter.get("args"), dict) else {}
+                    if tname in ("ask_question", "notify_user"):
+                        return _rueckfrage("AskUserQuestion", obj.get("created_at"))
+                    return einordnen(tname, str(targs.get("CommandLine") or targs.get("command") or targs.get("cmd") or ""))
+            if obj.get("content"):
+                return {"art": "wartet", "text": TEXTE["wartet"]}
+            if obj.get("thinking"):
+                return {"art": "denkt", "text": TEXTE["denkt"]}
             continue
         # Codex: {"type": "response_item", "payload": {"type": "function_call", "name": …}}
         nutz = obj.get("payload")

@@ -320,12 +320,12 @@ def tool_ansage_sortieren(args: dict[str, Any]) -> dict[str, Any]:
 
 
 BOARD_FELDER = ("themen", "worktrees", "prs", "issues", "wechsel", "gelandet", "sensibel_anzahl", "landereihe", "belegungen", "fehler",
-                "issues_zeit", "folgestarts", "landungen", "issue_stand", "stand_alter_s")
+                "issues_zeit", "folgestarts", "landungen", "issue_stand", "stand_alter_s", "technik")
 _VORRAT: ContextVar[Callable[[], dict[str, Any]] | None] = ContextVar("board_vorrat", default=None)
 
 
 def tool_board(_args: dict[str, Any]) -> dict[str, Any]:
-    from . import folgestart, landung, leitwarte_bindung, leitwarte_daten, mobile_server
+    from . import folgestart, klartext, landung, leitwarte_bindung, leitwarte_daten, leitwarte_technik, mobile_server
     if vorrat := _VORRAT.get():      # im Webserver: der vorgehaltene Stand der PC-Seite. Neu lesen dauert länger, als das Handy wartet
         board = vorrat()
         zeit = datetime.now(timezone.utc) - timedelta(seconds=float(board.get("stand_alter_s") or 0))
@@ -337,10 +337,10 @@ def tool_board(_args: dict[str, Any]) -> dict[str, Any]:
     )
     board = dict(board, abgerufen=datetime.now(timezone.utc).isoformat(timespec="seconds"))
     if auftraege := folgestart.status():
-        board = dict(board, folgestarts=auftraege)
+        board = dict(board, folgestarts=klartext.ergaenzen(auftraege))
     if landungen := landung.status():
-        board = dict(board, landungen=landungen)
-    return dict(board, issue_stand=leitwarte_bindung.issue_stand(board))
+        board = dict(board, landungen=klartext.ergaenzen(landungen))
+    return dict(board, issue_stand=leitwarte_technik.karten_sperren(leitwarte_bindung.issue_stand(board), board.get("technik") or {}))
 
 
 _ANFRAGEN: OrderedDict[str, tuple[str, Future]] = OrderedDict()

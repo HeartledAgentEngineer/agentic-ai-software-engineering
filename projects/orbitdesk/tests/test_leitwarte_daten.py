@@ -86,15 +86,17 @@ def test_board_filtert_sensible_projekte_und_zaehlt_sie():
     assert "wt-paa" not in [w["name"] for w in daten["worktrees"]]
     assert daten["sensibel_anzahl"] == 2                                    # ein Worktree + ein PR
     assert daten["issues"][0] == {"nummer": 383, "titel": "Epic Leitwarte", "kurz": None, "labels": ["claude-pc"],
-                                  "aktualisiert": "x", "url": ""}
+                                  "erstellt": "", "aktualisiert": "x", "url": ""}
     assert daten["fehler"] == []
 
 
 def test_gh_ergebnis_wird_60_sekunden_zwischengespeichert():
     aufrufe: list[list[str]] = []
     zeit = [100.0]
+    zeiten = []
     for _ in range(2):
-        ld.prs_lesen(REPO, _runner(aufrufe), lambda: zeit[0])
+        ld.prs_lesen(REPO, _runner(aufrufe), lambda: zeit[0], abruf=zeiten)
+    assert len(zeiten) == 2 and zeiten[0] and zeiten[0] == zeiten[1]
     assert sum(1 for a in aufrufe if a[:2] == ["gh", "pr"]) == 1
     zeit[0] += ld.GH_CACHE_SEKUNDEN + 1
     ld.prs_lesen(REPO, _runner(aufrufe), lambda: zeit[0])

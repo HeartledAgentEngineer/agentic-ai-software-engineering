@@ -82,7 +82,9 @@ TEXT_NEU_AUTOMATIK = ("Du führst jetzt das Thema {thema}. Prüfe zuerst, dass d
                       "(kein CLI-Aufruf nötig) und lies dann {laufend}. Stimmt sie nicht, gib kein ACK aus und "
                       "beginne keinen Schritt. Nach der Quittung und dem Lesen der Übergabe: Sobald du mit "
                       "dem nächsten Schritt beginnst, gib als erste Zeile einer eigenen Antwort exakt "
-                      "`START {vorgang}` aus und arbeite weiter.")
+                      "`START {vorgang}` aus und arbeite weiter. Sage in derselben Antwort darunter in ein bis zwei "
+                      "Sätzen, wo der alte Chat stehen geblieben ist (Abschnitt „Aus dem bisherigen Chat“, sonst die "
+                      "Notiz) und was du jetzt tust.")
 TEXT_ABGABE_AUFTRAG = ("Du gibst das Thema {thema} ab. Schließe den laufenden Schritt sauber ab, "
                        "aktualisiere {laufend} (Kopfzeile `Übergabebereit: ja`), beginne keinen neuen Schritt "
                        "und führe `masterwechsel quittieren {vorgang} abgabe` aus.")

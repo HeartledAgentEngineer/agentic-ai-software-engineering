@@ -281,3 +281,25 @@ def test_labor_und_rechnerplatz_im_stil_der_krankenstation():
 const ort = n => m.getObjectByName(n).position.z;
 console.log(JSON.stringify([ort("Probenkammer"), ort("Hologramm"), punkte(m).length]));""")
     assert -0.30 < kammer < -0.10 and 0.10 < holo < 0.30 and punktzahl < 155000
+
+
+def test_positionslichter_rechts_gruen_links_rot_und_nicht_wie_codex():
+    """#523: Lampen mit Fassung und Kuppel auf der Außenhaut. Das Grün darf nicht als Farbe von Codex gelesen werden."""
+    werte = _modell("""
+const licht = n => { const o=m.getObjectByName(n), h={}; o.material.emissive.getHSL(h);
+  return {z:o.position.z, aussen:Math.max(...punkte(o).map(v => Math.abs(v.z))), ton:h.h*360, klar:o.material.transparent}; };
+const h={}; new THREE.Color("#46d17a").getHSL(h);
+let fassungen=0; m.traverse(o => { fassungen += o.name === "Lampenfassung"; });
+console.log(JSON.stringify({r:licht("Positionslicht rechts"), l:licht("Positionslicht links"), codex:h.h*360, fassungen}));
+""")
+    assert werte["r"]["z"] > 0 > werte["l"]["z"] and werte["fassungen"] == 2
+    assert werte["r"]["klar"] and 0.50 < werte["r"]["aussen"] < 0.54
+    assert 150 < werte["r"]["ton"] < 175 and werte["l"]["ton"] < 15
+    assert werte["r"]["ton"] - werte["codex"] > 15
+
+
+def test_orbit_shuttle_leuchtet_satt_in_der_programmfarbe():
+    js = _js()
+    teil = js[js.index("function szene3dTeil("):js.index("function szene3dBogenBoden(")]
+    assert "lichtschein(THREE" in teil and "scheine:scheine" in teil
+    assert "lichtTon(ton)" in js[js.index("function szene3dZeichnen("):]

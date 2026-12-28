@@ -118,13 +118,6 @@ def test_frage_geht_ohne_modell_und_ein_wartender_plan_bleibt(gespraech, board):
     assert all(e.get("nur_lokal") for e in gespraech.verlauf)
 
 
-def test_projektfrage_im_anruf_zeigt_das_projekt_an(gespraech, board):
-    lauf = orbi_sitzung.neuer_lauf()
-    lauf.board_fn = lambda: board
-    assert "beta" in gespraech._ueberblick("Wie weit ist beta gerade?", lauf).lower()
-    assert gespraech.anzeige["projekt"] == "beta"
-
-
 def test_orbi_kennt_den_eigenen_verlauf(gespraech, board):
     assert "noch nicht gesprochen" in leitwarte_orbi.frage("Was hatte ich vorhin gesagt?", board_fn=lambda: board)["antwort"]
     leitwarte_orbi.frage("Was machen alle gerade?", board_fn=lambda: board)

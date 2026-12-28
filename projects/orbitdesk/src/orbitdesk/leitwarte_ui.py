@@ -105,7 +105,10 @@ _SEITE = """<!doctype html>
       border-top:1px solid var(--rand-weich); padding-top:10px; }
     #mitlesen-kopf { font-size:.78rem; color:var(--muted); overflow-wrap:anywhere; }
     #mitlesen-kopf b { color:var(--text); }
-    .ml-auftrag.wartet_auf_weckung { color:var(--warn); } .ml-auftrag.begonnen { color:var(--ok); }
+    .ml-auftrag { padding:5px 8px; margin-top:5px; border-left:3px solid currentColor; background:#0b1c2a; }
+    .ml-auftrag.eingereiht { color:#8dd3ff; }
+    .ml-auftrag.wartet_auf_weckung, .ml-auftrag.unklar { color:var(--warn); }
+    .ml-auftrag.begonnen, .ml-auftrag.angekommen { color:var(--ok); }
     #mitlesen-liste { flex:1; min-height:0; overflow:auto; background:#04080f; border:1px solid var(--rand-weich);
       border-radius:10px; padding:10px 12px; font-size:.8rem; line-height:1.45; }
     .ml { white-space:pre-wrap; overflow-wrap:anywhere; margin:0 0 9px; padding-left:10px; border-left:2px solid var(--rand-weich); }
@@ -149,6 +152,7 @@ _SEITE = """<!doctype html>
       border:1px solid var(--rand); box-shadow:0 8px 24px rgba(0,0,0,.65);
       font-size:.73rem; line-height:1.38;
     }
+    #kurzinfo button { pointer-events:auto; margin:7px 0 4px; min-height:38px; }
     #kurzinfo b { color:#fff; display:block; margin-bottom:2px; }
     #kurzinfo .worum { margin-bottom:5px; }
     #kurzinfo .commit { padding-left:8px; border-left:2px solid #6ecdff; margin:2px 0; font-variant-numeric:tabular-nums; }
@@ -351,14 +355,12 @@ _SEITE = """<!doctype html>
     #kosten-fenster::backdrop { background:rgba(0,6,14,.72); }
     #kosten-kopf { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
     #kosten-kopf strong { font-size:1.1rem; margin-right:auto; }
-    #kosten-kopf select, #kosten-kopf button { font:inherit; font-size:.82rem; color:#e4f2ff; background:#12304b;
+    #kosten-kopf > select, #kosten-kopf > button { font:inherit; font-size:.82rem; color:#e4f2ff; background:#12304b;
       border:1px solid #488ebc; border-radius:9px; padding:7px 11px; }
     #kosten-kopf option { background:#0b1c2f; }
-    #kosten-zeitraum { display:flex; flex-wrap:wrap; gap:6px; flex-basis:100%; order:1; }
     .kosten-weiter { font:inherit; font-size:.92em; color:var(--text); background:rgba(110,205,255,.14); border:1px solid rgba(110,205,255,.4);
       border-radius:999px; padding:1px 9px; cursor:pointer; white-space:nowrap; }
     #kosten-mehr-zeigen { font:inherit; font-size:.82rem; color:#e4f2ff; background:#12304b; border:1px solid #488ebc; border-radius:8px; margin:10px; padding:8px 14px; cursor:pointer; }
-    #kosten-zeitraum button[aria-pressed="true"] { background:#2f7fb5; border-color:#8dd3ff; font-weight:700; }
     #kosten-summe { font-size:.86rem; color:#bcd8ef; }
     #kosten-liste { flex:1; min-height:0; overflow:auto; }
     #kosten-liste table { width:100%; border-collapse:collapse; font-size:.82rem; }
@@ -464,6 +466,8 @@ _SEITE = """<!doctype html>
     .gruppe.projekt { display:flex; flex-wrap:wrap; align-items:center; gap:2px 7px; padding:5px 7px; border-radius:8px; cursor:pointer; }
     .gruppe.projekt:hover, .gruppe.projekt:focus-visible { background:rgba(110,205,255,.1); }
     .gruppe .griff { cursor:grab; opacity:.55; letter-spacing:0; }
+    .gruppe .codexziel button { min-height:32px; margin-left:4px; }
+    .gruppe .anstoss summary { cursor:pointer; min-height:24px; } .gruppe .anstoss div { margin:2px 0 4px 14px; color:#d8e6ff; }
     .gruppe .warum { flex-basis:100%; text-transform:none; letter-spacing:0; font-weight:500; color:#ffca81; }
     .gruppe .arbeitet { margin-left:auto; text-transform:none; letter-spacing:0; font-weight:500; color:var(--muted); }
     #sp-auftraege .ziel-davor { box-shadow:0 -3px 0 0 var(--akzent1); }
@@ -475,6 +479,8 @@ _SEITE = """<!doctype html>
     .folge { display:flex; gap:5px; align-items:center; justify-content:flex-end; color:var(--muted); font-size:.72rem; }
     .folge button { line-height:1; padding:4px 8px; }
     .folge button:disabled { opacity:.35; cursor:default; }
+    .projektstart { padding:0 7px 6px; }
+    .folgeauto { font-size:.78rem; padding:4px 10px; margin:6px 6px 0 0; }
     .start { display:flex; gap:6px; margin-top:6px; flex-wrap:wrap; }
     .start select {
       flex:1; min-width:0; font-size:.80rem; padding:4px 6px; border-radius:6px; color:inherit;
@@ -493,6 +499,10 @@ _SEITE = """<!doctype html>
     #orbi { padding:9px 10px; display:flex; flex-direction:column; min-height:0; gap:6px; }
     .voice-box { display:flex; align-items:center; gap:6px; flex:1 1 130px; min-width:0; justify-content:flex-end; }
     .voice-box:not(:has(#anruf.an)) #wellenform { display:none; }      /* die Welle gehört zum Anruf */
+    .voice-box #vorlesen { font-size:.72rem; padding:3px 8px; letter-spacing:normal; text-transform:none; white-space:nowrap; }
+    #vorlesen.an { background:rgba(95,176,255,.3); border-color:#8cc8ff; }
+    #diktat { min-width:44px; font-variant-numeric:tabular-nums; }
+    #diktat.an { background:rgba(215,58,58,.9); color:#fff; border-color:#ffb0b0; }
     .voice-box #anruf { font-size:.72rem; padding:3px 8px; letter-spacing:normal; text-transform:none; }
     #wellenform { flex:1 1 30px; width:30px; min-width:0; max-width:120px; height:18px; display:block; }
     #orbi-brain { flex:0 1 118px; min-width:0; font:inherit; font-size:.68rem; background:rgba(8,18,34,.72);
@@ -587,6 +597,7 @@ _SEITE = """<!doctype html>
     .kurz b { display:block; margin-top:8px; font-size:.74rem; letter-spacing:.04em; color:#8fb8dc; }
     .kurz ul { list-style:none; margin:2px 0 0; padding:0; }
     .kurz li.fertig { color:var(--muted); }
+    .issue-zeit { margin-top:3px; font-size:.74rem; color:#8fb0cc; }
     .worum { margin-top:3px; font-size:.8rem; line-height:1.35; color:#cfe3f5; }
     .detail-zeile { font-size:.86rem; color:var(--muted); margin:5px 0; line-height:1.38; }
     .chatwahl { display:flex; flex-wrap:wrap; gap:7px; align-items:center; padding:10px;
@@ -691,6 +702,18 @@ _SEITE = """<!doctype html>
       #leiste-links > .kont, #leiste-rechts > .kont { flex:1 1 0; }
       #leiste-rechts > .kont:first-child { flex-grow:1.5; }
     }
+    /* Tablet quer: Kanban links, Chat rechts über die volle Höhe. Untereinander blieben dem Chattext 24 Pixel. */
+    @media (min-width:900px) and (max-height:820px) {
+      #fokus { inset:14px; padding:14px 18px; }
+      #fokus:not(.hidden) { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) auto; gap:8px 18px; }
+      #fokus-kopf { grid-column:1; } #fokus-wer { max-height:36vh; overflow:auto; }
+      #fokus-inhalt { grid-column:1; grid-row:2 / 4; min-height:0; }
+      .fokus-raster { grid-template-columns:repeat(2, minmax(0,1fr)); }
+      #mitlesen { grid-column:2; grid-row:1 / 3; border-top:0; padding-top:0; }
+      #terminal-auf { grid-column:2; grid-row:3; justify-self:start; }
+      #terminal-bereich { grid-column:1 / -1; }
+    }
+    @media (max-height:820px) { #chat-text { height:44px; } }
     @media (max-width:980px) { #fenster { padding-top:112px; } }
   </style>
 </head>
@@ -808,6 +831,7 @@ _SEITE = """<!doctype html>
             <span class="voice-box">
               <canvas id="wellenform" width="240" height="36" aria-hidden="true"></canvas>
               <button id="anruf" type="button" title="Live-Anruf über Mikrofon und Lautsprecher am PC (Telefonmodus)">📞 Anruf</button>
+              <button id="vorlesen" type="button" aria-pressed="false" title="Antworten und neue Meldungen vorlesen">🔈 Vorlesen</button>
               <label class="hidden" for="orbi-brain">Gehirn</label>
               <select id="orbi-brain" aria-label="Harness fuer Orbi"></select>
             </span>
@@ -829,6 +853,7 @@ _SEITE = """<!doctype html>
           <div id="orbi-log" class="hidden"></div>
           <form id="orbi-form">
             <input id="orbi-text" autocomplete="off" maxlength="2000" placeholder="Orbi fragen oder beauftragen …">
+            <button id="diktat" type="button" title="Sprechen, dann prüfen und senden" aria-label="Nachricht sprechen">🎙</button>
             <button type="submit">Senden</button>
           </form>
         </aside>
@@ -924,14 +949,15 @@ _SEITE = """<!doctype html>
   </dialog>
   <dialog id="kosten-fenster" aria-labelledby="kosten-titel">
     <div id="kosten-kopf"><strong id="kosten-titel">Hermes-Kosten je Chat</strong>
-      <div id="kosten-zeitraum" role="group" aria-label="Zeitraum">
+      <span id="kosten-zeitwahl"></span>
+      <div id="kosten-zeitraum" hidden>
         __ZEITRAEUME__</div>
       <select id="kosten-ordnung" aria-label="Sortierung"><option value="usd">Teuerste zuerst</option>
         <option value="zuletzt">Neueste zuerst</option></select>
       <button type="button" id="kosten-zu">Schließen</button></div>
     <div id="kosten-summe" role="status"></div>
     <div id="kosten-liste" tabindex="0" aria-label="Kosten je Chat"></div>
-    <small>Der Knopf unter jedem Chat dreht nur dessen Zeitspanne. Schätzung: verbrauchte Tokens mal Preisliste, in Euro zum Tageskurs der Europäischen Zentralbank. Sensible Chats stehen nur als Summe da.</small>
+    <small>Der Knopf unter jedem Chat dreht nur dessen Zeitspanne. Euro: mit 5,5 % Servicegebühr und 19 % Umsatzsteuer, zum Tageskurs der Europäischen Zentralbank. Dollar: reine Nutzung. Abgerechnete Aufrufe zählen mit dem echten Betrag, die übrigen sind geschätzt. Sensible Chats stehen nur als Summe da.</small>
   </dialog>
   <dialog id="zuordnen-dialog" aria-labelledby="zuordnen-titel">
     <strong id="zuordnen-titel">Projekt zuordnen</strong>
@@ -1290,10 +1316,48 @@ def render_js() -> str:
       if (ohneTreibstoff(h)) { return { wort: "IM LIMIT", art: "rot", text: (NAME[h] || ta.harness) + " ist im Limit" + plus }; }
       return { wort: ta.art === "wartet" ? "WARTET AUF DICH" : "ARBEITET", art: ta.art === "wartet" ? "warn" : "blau", text: taetigText(ta) };
     }
+    if (brauchtNutzer(w)) { return { wort: "WARTET AUF DICH", art: "warn", text: "braucht deine Entscheidung" }; }
     if (!z) { return { wort: "TREIBT", art: "ruht", text: "treibt · niemand arbeitet daran" + plus }; }
     var letzter = harnessSchluessel(z.harness), name = NAME[letzter] || z.harness;
     return { wort: "TREIBT", art: "ruht", text: "treibt · " + (ohneTreibstoff(letzter) ? name + " ist im Limit" :
       "zuletzt " + name + (z.quelle ? " · Chat " + z.quelle : "") + " · " + vorZeit(z.zeit)) + plus };
+  }
+  function brauchtNutzer(w) {      // #632: Orbi hat die Frage nicht selbst beantwortet
+    var a = (board.anstoesse || {})[w.projekt];
+    return a && a.phase === "nutzer" ? a : null;
+  }
+  // #526: Dieselbe Lage in ganzen Sätzen: was passiert, was als Nächstes kommt, ob du etwas tun musst.
+  function lageSatz(w) {
+    var lage = arbeitsLage(w).wort, pr = prVon(w), ta = taetigkeitVon(w.projekt, w.name), wer = ta ? NAME[harnessSchluessel(ta.harness)] || ta.harness : "";
+    var extra = [(board.uebergaben || {})[w.projekt], (board.weiterfrei || {})[w.projekt]]
+      .map(function (x) { return (x && x.satz) || ""; }).filter(Boolean)[0] || "";
+    if (lage === "STAND ALT") { return "OrbitDesk hat gerade keinen frischen Stand. Die Anzeige aktualisiert sich von allein."; }
+    if (lage === "PRÜFT") { return "OrbitDesk ordnet gerade zu, welcher Chat daran arbeitet. Du musst nichts tun."; }
+    if (lage === "IM LIMIT") { return wer + " hat sein Kontingent aufgebraucht. " + (extra || "Du kannst warten oder die Aufgabe an ein anderes Programm geben."); }
+    if (lage === "WARTET AUF DICH" && !ta) {
+      var offen = brauchtNutzer(w);
+      return offen.text + (offen.frage ? " Frage: " + offen.frage : "") + " Antworte bitte im Chat.";
+    }
+    if (lage === "WARTET AUF DICH") { return wer + " hat eine Frage oder braucht deine Zustimmung. Antworte bitte im Chat."; }
+    if (lage === "ARBEITET") { return wer + " arbeitet daran. Du musst nichts tun."; }
+    if (extra) { return extra; }
+    if (!pr) { return "Gerade arbeitet niemand daran. Die Arbeit ist angefangen und bleibt liegen, bis der Chat weitermacht."; }
+    if (pr.merge === "gelandet") { return "Die Arbeit ist fertig und schon im Hauptstand. Es fehlt nur noch das Aufräumen."; }
+    if (pr.entwurf || pr.merge === "entwurf") { return "Die Arbeit ist noch als Entwurf markiert. Gerade arbeitet niemand daran."; }
+    if (pr.merge === "konflikt") { return "Dieselbe Stelle wurde auch im Hauptstand geändert. Der Projektchat muss beides zusammenführen."; }
+    if (pr.ci === "rot") { return "Eine Prüfung auf GitHub ist fehlgeschlagen. Der Projektchat muss sie reparieren."; }
+    if (pr.ci === "laeuft") { return "GitHub prüft die Arbeit gerade. Du musst nichts tun."; }
+    if (pr.freigabe_fehlt) { return "Auf GitHub fehlt noch eine Freigabe."; }
+    if (pr.merge === "nachziehen") { return "Der Hauptstand hat sich geändert. Der Projektchat muss ihn übernehmen, danach prüft GitHub neu."; }
+    if (pr.merge === "blockiert") { return "Eine vorgeschriebene Prüfung auf GitHub ist noch nicht gelaufen."; }
+    if (pr.merge === "bereit" && pr.ci === "gruen") { return "Alles ist geprüft und darf landen. Das macht der Projektchat."; }
+    return "GitHub hat den Stand noch nicht gemeldet. OrbitDesk fragt gleich noch einmal nach.";
+  }
+  // Ein leerer Orbit nennt den Grund und die nächste Aufgabe.
+  function leerSatz(b) {
+    if (!b || b.stand_alter_s > 60) { return "Der Stand wird geladen."; }
+    var folge = b.reihenfolge || {}, p = Object.keys(folge).filter(function (n) { return (folge[n] || []).length; })[0];
+    return "Keine Aufgabe ist gestartet" + (p ? ". Als Nächstes steht #" + folge[p][0] + " in " + p + " an." : ", und in der Warteschlange steht nichts.");
   }
   function ohneTreibstoff(harness) {
     return ((board && board.kontingente) || []).some(function (k) { return k.harness === harness && k.zustand === "LIMIT"; });
@@ -1378,22 +1442,24 @@ def render_js() -> str:
     var alleBalken = (abo.balken || []).filter(function (b) { return b.bekannt !== false; });   // #373: ohne Wert kein Balken
     if (!alleBalken.length) { knoten("div", "Noch keine Messung", box, "fenster-reset"); }
     // #194: Ist das Wochenlimit voll, sind die 5h-Balken sinnlos - ausblenden und einmal sagen, warum.
+    // #595: Antigravity zählt Gemini und GPT/Claude getrennt, also gilt das je Gruppe.
+    function gruppe(b) { return abo.harness !== "agy" ? "" : /gpt|claude/i.test(String(b.fenster || "")) ? "GPT/Claude" : "Gemini"; }
     var wocheVoll = alleBalken.filter(function (b) {
       return /woche/i.test(String(b.fenster || "")) && typeof b.prozent === "number" && b.prozent >= 100;
     });
-    if (wocheVoll.length) {
-      var hw = knoten("div", "Wochenlimit aufgebraucht" + (wocheVoll[0].reset ? " · " + wocheVoll[0].reset : ""),
+    wocheVoll.forEach(function (v) {
+      var hw = knoten("div", (gruppe(v) ? gruppe(v) + ": " : "") + "Wochenlimit aufgebraucht" + (v.reset ? " · " + v.reset : ""),
                       box, "fenster-reset");
       hw.style.color = "var(--warn)";
-      alleBalken = alleBalken.filter(function (b) { return !/5\s*h/i.test(String(b.fenster || "")); });
-    }
+      alleBalken = alleBalken.filter(function (b) { return gruppe(b) !== gruppe(v) || !/5\s*h/i.test(String(b.fenster || "")); });
+    });
     if (abo.harness === "agy" || alleBalken.length > 2) {
       // Antigravity doppelt breit: links Gemini 5h & Woche (2 Balken), rechts GPT/Claude 5h & Woche (2 Balken)
       var grid = knoten("div", undefined, box, "kont-balken-grid");
       var links = knoten("div", undefined, grid, "kont-spalte");
       var rechts = knoten("div", undefined, grid, "kont-spalte");
       alleBalken.forEach(function (b, idx) {
-        var istRechts = /gpt|claude/i.test(String(b.fenster || "")) || idx >= Math.ceil(alleBalken.length / 2);
+        var istRechts = abo.harness === "agy" ? gruppe(b) !== "Gemini" : idx >= Math.ceil(alleBalken.length / 2);
         balkenZeile(istRechts ? rechts : links, b);
       });
     } else {
@@ -1417,14 +1483,24 @@ def render_js() -> str:
     try { localStorage.setItem("orbitdesk_kostenzeitraum", name); } catch (e) {}
     kostenKnoepfe().forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.zeitraum === name)); });
   }
+  function kostenZeitZeigen(fokus) {      // #524: eine Auswahl statt neunzehn Knöpfen
+    var platz = el("kosten-zeitwahl"); leeren(platz);
+    zeitSchalter(platz, kostenZeitraum, kostenStufen(), "alle Hermes-Chats", function (name, wo) {
+      kostenZeitraumSetzen(name); kostenZeitZeigen(wo);
+      kostenLaden(); energieZeigen(board && board.kontingente, board && board.abos, board && board.kosten);
+    }, true);
+    var ziel = fokus && platz.querySelector(fokus); if (ziel) { ziel.focus({ preventScroll: true }); }
+  }
   (function () {
     var wahl = null;
     try { wahl = localStorage.getItem("orbitdesk_kostenzeitraum"); } catch (e) {}
     if (kostenKnoepfe().some(function (b) { return b.dataset.zeitraum === wahl; })) { kostenZeitraumSetzen(wahl); }
   })();
+  // #524: Euro ist, was wirklich bezahlt wird: Guthaben = Nutzung / 0,945, dazu 5,5 % Gebühr, darauf 19 % Umsatzsteuer. Dollar ist die reine Nutzung.
+  var KOSTEN_AUFSCHLAG = 1.055 * 1.19 / 0.945;
   function euro(wert) {      // ohne Kurs bleibt es bei Dollar
     if (!kostenKurs || !(kostenKurs.wert > 0)) { return wert > 0 && wert < 0.01 ? "< $0.01" : usd(wert); }
-    var e = wert / kostenKurs.wert;
+    var e = wert * KOSTEN_AUFSCHLAG / kostenKurs.wert;
     return e > 0 && e < 0.01 ? "< 0,01 €" : e.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";
   }
   function euroUndDollar(wert) { return euro(wert) + (kostenKurs ? " (" + usd(wert) + ")" : ""); }
@@ -1435,12 +1511,14 @@ def render_js() -> str:
       knoten("div", "Modelle: " + ((c.modelle || []).join(", ") || "unbekannt"), eltern, "kont-zeit"); return;
     }
     var tab = knoten("table", undefined, eltern), kopf = knoten("tr", undefined, knoten("thead", undefined, tab)), rumpf = knoten("tbody", undefined, tab);
-    ["Modell", "Eingabe", "davon Zwischenspeicher", "Ausgabe", "Aufrufe", "Kosten, geschätzt"].forEach(function (t, i) { knoten("th", t, kopf, i ? "zahl" : ""); });
+    ["Modell", "Eingabe neu", "Zwischenspeicher", "Ausgabe", "Aufrufe", "Summe"].forEach(function (t, i) { knoten("th", t, kopf, i ? "zahl" : ""); });
     (c.je_modell || []).forEach(function (m) {
       var z = knoten("tr", undefined, rumpf);
       knoten("td", m.modell || "unbekannt", z);
-      [m.eingabe, m.zwischenspeicher, m.ausgabe].forEach(function (w) {
-        knoten("td", w === null || w === undefined ? "unbekannt" : (m.lueckenhaft ? "mind. " : "") + menge(w), z, "zahl");
+      var neu = typeof m.eingabe === "number" && typeof m.zwischenspeicher === "number" ? m.eingabe - m.zwischenspeicher : m.eingabe;
+      [[neu, m.usd_eingabe], [m.zwischenspeicher, m.usd_zwischenspeicher], [m.ausgabe, m.usd_ausgabe]].forEach(function (w) {
+        var feld = knoten("td", w[0] === null || w[0] === undefined ? "unbekannt" : (m.lueckenhaft ? "mind. " : "") + menge(w[0]), z, "zahl");
+        if (typeof w[1] === "number") { knoten("div", euro(w[1]), feld, "kont-zeit"); }
       });
       knoten("td", String(m.aufrufe), z, "zahl"); knoten("td", kostenBetrag(m.usd), z, "zahl");
     });
@@ -1483,8 +1561,14 @@ def render_js() -> str:
     leeren(liste);
     if (!d || !d.chats.length) { return; }
     var tab = knoten("table", undefined, liste), zeile = knoten("tr", undefined, knoten("thead", undefined, tab));
-    ["Chat", "Zuletzt", "Aufrufe", "Verbrauch", "Kosten, geschätzt"].forEach(function (t, i) { knoten("th", t, zeile, i > 1 ? "zahl" : ""); });
+    ["Chat", "Zuletzt", "Aufrufe", "Verbrauch", "Kosten"].forEach(function (t, i) { knoten("th", t, zeile, i > 1 ? "zahl" : ""); });
     var rumpf = knoten("tbody", undefined, tab), nach = el("kosten-ordnung").value;
+    if (d.vorher > 0) {      // #524: Lücke zwischen den bekannten Chats und dem Stand des Schlüssels
+      var frueher = knoten("tr", undefined, rumpf, "kosten-vorher"), was = knoten("td", "Vor der Messung", frueher);
+      knoten("div", "Bei OpenRouter abgerechnet, keinem Chat mehr zuzuordnen", was, "kont-zeit");
+      for (var v = 0; v < 3; v++) { knoten("td", "–", frueher, v ? "zahl" : ""); }
+      knoten("td", euro(d.vorher), frueher, "zahl").title = usd(d.vorher);
+    }
     d.chats.slice().sort(function (a, b) {
       return nach === "zuletzt" ? new Date(b.zuletzt) - new Date(a.zuletzt) : b.usd - a.usd || new Date(b.zuletzt) - new Date(a.zuletzt);
     }).slice(0, kostenZeilen).forEach(function (c) {
@@ -1559,20 +1643,21 @@ def render_js() -> str:
       if (d.summe.ohne_preis) { teile.push(d.summe.ohne_preis + " Aufrufe ohne bekannten Preis"); }
       if (d.weitere) { teile.push(d.weitere + " weitere Chats nicht gezeigt"); }
       if (d.hinweis) { teile.push(d.hinweis); }
-      if (d.seit) { teile.push("Kosten erfasst seit " + d.seit.split("-").reverse().join(".")); }
+      if (d.vorher > 0) { teile.push("davon vor der Messung " + euro(d.vorher)); }
+      if (d.abgleich) {      // #533
+        var ab = d.abgleich, wann = new Date(ab.zeit).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+        teile.push("OpenRouter hat bis " + wann + " " + euro(ab.usd) + " abgerechnet");
+        if (ab.offen >= 0.005) { teile.push("davon noch keinem Chat zugeordnet " + euro(ab.offen)); }
+        else if (ab.offen <= -0.005) { teile.push("die Schätzung liegt " + euro(-ab.offen) + " darüber"); }
+      }
+      if (d.seit) { teile.push("Aufrufe einzeln erfasst seit " + d.seit.split("-").reverse().join(".")); }
       teile.push(kostenKurs ? "Kurs vom " + kostenKurs.datum.split("-").reverse().join(".") + ": 1 € = " + usd(kostenKurs.wert).replace(/\d+\.\d+/, kostenKurs.wert.toFixed(4)) : "kein aktueller Eurokurs, deshalb Dollar");
       kopf.textContent = teile.join(" · ");
       kostenStand = d; kostenListeZeichnen();
     } catch (e) { if (lauf === kostenLauf) { kopf.textContent = "Kosten gerade nicht erreichbar."; } }
   }
-  function kostenOeffnen() { if (!el("kosten-fenster").open) { el("kosten-fenster").showModal(); } kostenLaden(); }
+  function kostenOeffnen() { if (!el("kosten-fenster").open) { el("kosten-fenster").showModal(); } kostenZeitZeigen(); kostenLaden(); }
   el("kosten-zu").addEventListener("click", function () { el("kosten-fenster").close(); });
-  el("kosten-zeitraum").addEventListener("click", function (ev) {       // ein Tipp wechselt den Zeitraum
-    var k = ev.target.closest("button[data-zeitraum]");
-    if (!k) { return; }
-    kostenZeitraumSetzen(k.dataset.zeitraum);
-    kostenLaden(); energieZeigen(board && board.kontingente, board && board.abos, board && board.kosten);
-  });
   el("kosten-ordnung").addEventListener("change", kostenListeZeichnen);
 
   function kostenKarteZeichnen(eltern, kosten, hermesStand) {
@@ -1827,7 +1912,7 @@ def render_js() -> str:
     }
     function ergebnis(meldung, id) {
       fertig = true;
-      status.textContent = meldung + " Bestätigung und Umsetzung sind noch nicht belegt.";
+      status.textContent = meldung + " Ob der Chat sie gelesen und umgesetzt hat, steht gleich hier.";
       if (id) {
         try { sessionStorage.setItem(nachtragSchluessel(ziel), id); } catch (_) {}
         verfolgen(id);
@@ -1864,7 +1949,7 @@ def render_js() -> str:
           if (senden && r.status !== 409) throw Error();
           eingabe(); status.textContent = d.fehler || "Ziel nicht prüfbar.";
         } else if (senden) {
-          ergebnis(d.meldung || "Zustellung unklar.", d.beleg);
+          ergebnis(d.meldung || "Ob die Nachricht ankam, ist unklar. Sieh bitte erst im Chat nach, bevor du sie noch einmal schickst.", d.beleg);
         } else {
           if (!d.freigabe || !d.ziel) throw Error();
           anzeigen(d.ziel); freigabe = d.freigabe;
@@ -1872,7 +1957,7 @@ def render_js() -> str:
           weiter.textContent = "Einmal senden"; zurueck.hidden = false;
         }
       } catch (_) {
-        if (senden) ergebnis("Zustellung unklar. Bitte vor einem neuen Versuch den Zielchat prüfen.");
+        if (senden) ergebnis("Ob die Nachricht ankam, ist unklar. Sieh bitte erst im Chat nach, bevor du sie noch einmal schickst.");
         else { eingabe(); status.textContent = "Zielprüfung nicht erreichbar."; }
       } finally {
         wartet = false; ende.disabled = zurueck.disabled = false;
@@ -1882,6 +1967,82 @@ def render_js() -> str:
     dlg.showModal();
     if (beleg) { ergebnis("Nachweis wird geprüft.", beleg); ende.focus(); }
     else text.focus();
+  }
+  function auftragChatWahl(inh, akt, flug) {
+    if (!flug || !flug.issue || !flug.worktree || !flug.branch || board.stand_alter_s > 60 || board.signal_fehler ||
+        !["127.0.0.1", "localhost", "[::1]"].includes(location.hostname)) return;
+    var ziel = {thema:flug.thema, issue:flug.issue, branch:flug.branch, worktree:flug.worktree};
+    var zugeordnet = flug.zugeordnet;
+    var kandidaten = (flug.chat_kandidaten || []);
+    if (!zugeordnet && !kandidaten.length) return;
+    var box = knoten("div", undefined, inh, "chatwahl");
+    if (zugeordnet) {
+      var lage = zugeordnet.aktiv ? (zugeordnet.text || "aktiv") : ("ruht" + (zugeordnet.zeit ? " · " + signalZeit(zugeordnet) : ""));
+      knoten("span", "Zugeordneter Chat · " + (NAME[harnessSchluessel(zugeordnet.harness)] || zugeordnet.harness) +
+        " · " + lage + (zugeordnet.abweichend ? " · abweichender Startordner" : ""), box);
+      if (zugeordnet.oeffnen) {
+        var oeffnen = knoten("button", "Originalchat öffnen", akt);
+        oeffnen.type = "button";
+        oeffnen.onclick = async function () {
+          oeffnen.disabled = true;
+          try {
+            var r = await fetch("/api/auftrag/chat/oeffnen", {method:"POST",
+              headers:{Authorization:"Bearer " + token(), "Content-Type":"application/json"},
+              body:JSON.stringify({ziel:ziel})});
+            var d = await r.json();
+            if (!r.ok || !d.id) throw Error(d.fehler || "Originalchat nicht geöffnet.");
+            detailZeigen(null);
+            fokusZeigen(flug.thema, d.programm);
+            terminalVerbinden(d.id, d.programm);
+          } catch (e) {
+            oeffnen.disabled = false;
+            meldung.textContent = e.message || "Originalchat nicht geöffnet.";
+          }
+        };
+      }
+      var loesenBtn = knoten("button", "Zuordnung lösen", box);
+      loesenBtn.type = "button";
+      var meldung = knoten("span", "Widerrufbar · Aktivität nur aus belegter Messung", box);
+      loesenBtn.onclick = async function () {
+        loesenBtn.disabled = true;
+        try {
+          var r = await fetch("/api/auftrag/chat", {method:"POST",
+            headers:{Authorization:"Bearer " + token(), "Content-Type":"application/json"},
+            body:JSON.stringify({ziel:ziel, loesen:true})});
+          if (!r.ok) throw Error();
+          if (box.isConnected) detailZeigen(null);
+          await signaleLaden();
+        } catch (e) { loesenBtn.disabled = false; meldung.textContent = "Zuordnung nicht gelöst. Bitte Karte neu öffnen."; }
+      };
+      return;
+    }
+    knoten("span", "Aktiven Chat diesem Arbeitsauftrag (#" + flug.issue + ") zuordnen", box);
+    var wahl = knoten("select", undefined, box);
+    wahl.setAttribute("aria-label", "Chat für Arbeitsauftrag auswählen");
+    knoten("option", "Chat auswählen …", wahl).value = "";
+    kandidaten.forEach(function (k) {
+      var zeitText = k.zeit ? signalZeit(k) : "ohne Zeit";
+      var text = (NAME[harnessSchluessel(k.harness)] || k.harness) + " · " + (k.aktiv ? (k.text || "aktiv") : "ruht") +
+        " · " + zeitText + (k.abweichend ? " · abweichender Startordner" : "");
+      knoten("option", text, wahl).value = k.id;
+    });
+    var bindenBtn = knoten("button", "Chat zuordnen", box);
+    bindenBtn.type = "button"; bindenBtn.disabled = true;
+    wahl.onchange = function () { bindenBtn.disabled = !wahl.value; };
+    var hinweis = knoten("span", "Explizit & widerrufbar · keine automatische Bindung bei Mehrdeutigkeit", box);
+    bindenBtn.onclick = async function () {
+      if (!wahl.value) return;
+      bindenBtn.disabled = true;
+      try {
+        var r = await fetch("/api/auftrag/chat", {method:"POST",
+          headers:{Authorization:"Bearer " + token(), "Content-Type":"application/json"},
+          body:JSON.stringify({ziel:ziel, chat_id:wahl.value})});
+        var d = await r.json();
+        if (!r.ok) throw Error(d.fehler || "Zuordnung nicht gespeichert.");
+        if (box.isConnected) detailZeigen(null);
+        await signaleLaden();
+      } catch (e) { bindenBtn.disabled = false; hinweis.textContent = e.message || "Zuordnung nicht gespeichert."; }
+    };
   }
   function chatWahl(inh, flug) {
     if (!flug.issue || board.stand_alter_s > 60 || board.signal_fehler ||
@@ -1951,6 +2112,31 @@ def render_js() -> str:
     haken("Testkriterien", k.test, "belegt");
     zeile("Jetzt gerade", jetzt);
     zeile("Danach", danach(projekt, issue.nummer));
+  }
+  // #532: Wann ein Issue angelegt und zuletzt bearbeitet wurde. Fehlt eine Zeit, steht nichts da.
+  function tagKurz(iso, jetzt) {
+    var d = new Date(iso), heute = jetzt || new Date();
+    if (!iso || isNaN(d)) { return ""; }
+    var gestern = new Date(heute.getFullYear(), heute.getMonth(), heute.getDate() - 1);
+    var uhr = d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+    if (d.toDateString() === heute.toDateString()) { return "heute " + uhr; }
+    if (d.toDateString() === gestern.toDateString()) { return "gestern " + uhr; }
+    return d.toLocaleDateString("de-DE", d.getFullYear() === heute.getFullYear() ? { day: "2-digit", month: "2-digit" } :
+      { day: "2-digit", month: "2-digit", year: "numeric" });
+  }
+  function issueZeiten(issue, jetzt) {
+    var an = tagKurz(issue.erstellt, jetzt), neu = tagKurz(issue.aktualisiert, jetzt);
+    var gleich = Math.abs(Date.parse(issue.aktualisiert) - Date.parse(issue.erstellt)) < 60000;     // nur angelegt, nie angefasst
+    return [an ? "angelegt " + an : "", neu && !(an && gleich) ? "bearbeitet " + neu : ""].filter(Boolean).join(" · ");
+  }
+  function issueZeitVoll(issue) {
+    function voll(iso) { return new Date(iso).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" }); }
+    return [["Angelegt: ", issue.erstellt], ["Zuletzt bearbeitet: ", issue.aktualisiert]].filter(function (z) { return z[1] && !isNaN(Date.parse(z[1])); })
+      .map(function (z) { return z[0] + voll(z[1]); });
+  }
+  function issueZeitZeigen(k, issue) {
+    var text = issueZeiten(issue);
+    if (text) { knoten("div", text, k, "issue-zeit").title = issueZeitVoll(issue).join("\n"); }
   }
   function worumZeigen(k, issue) {
     if (issue && issue.kurz && issue.kurz.worum) {
@@ -2156,14 +2342,16 @@ def render_js() -> str:
         var neu = window.prompt("Neuer Titel für #" + daten.nummer, daten.titel || "");
         if (neu && neu.trim().length >= 3) { detailZeigen(null); issueAktion(daten.nummer, "titel", neu.trim()); }
       });
-      var zuordnen = knoten("button", "Projekt zuordnen", akt);
-      zuordnen.type = "button";
-      zuordnen.addEventListener("click", function () {
-        projektDialog(daten.nummer, daten.thema);
-      });
+      // Nur ohne eindeutiges Projekt: Ein GitHub-Etikett legt es fest, da gäbe es nichts zu wählen (#594).
+      if (!(daten.issue && issueProjekt(daten.issue))) {
+        var zuordnen = knoten("button", "Projekt zuordnen", akt);
+        zuordnen.type = "button";
+        zuordnen.addEventListener("click", function () { projektDialog(daten.nummer, daten.thema); });
+      }
     }
     var flug = daten.thema && belegung(daten.thema);
     if (flug && !daten.gelandet && (daten.nummer ? daten.nummer === flug.issue : daten.worktree === flug.worktree)) {
+      auftragChatWahl(inh, akt, flug);
       chatWahl(inh, flug);
       if (flug.erkannt) {      // #444: im Arbeitsordner erkannt, aber noch nicht verbunden
         var fremd = flug.erkannt.quelle;
@@ -2266,6 +2454,7 @@ def render_js() -> str:
     var vorgemerkt = (board.folgestarts || {})[projektKey(projekt)], fest = vorgemerkt && vorgemerkt.ziel && !(vorgemerkt.auto && vorgemerkt.phase === "offen");
     offen.forEach(function (e) {      // #438: dieselbe Reihenfolge wie in der Warteschlange und bei Orbi
       var k = fokusKarte(sp1, "#" + e.i.nummer + " " + e.i.titel, "");
+      issueZeitZeigen(k, e.i);
       if (fest) { return; }
       sortierKnopf(k, e.p, e.i.nummer);
       if (wartend(e.p).indexOf(e.i.nummer) >= 0 && wartend(e.p).length > 1) { ziehbar(k, "aufgabe", e.i.nummer, e.p); }
@@ -2318,11 +2507,20 @@ def render_js() -> str:
   function mitlesenZeigen(d) {
     var kopf = el("mitlesen-kopf"), liste = el("mitlesen-liste");
     leeren(kopf);
+    if (mitlesenZiel && mitlesenZiel.sitzung !== d.sitzung) {
+      chatStatus("");
+      chatQuittung = null;
+    }
     mitlesenZiel = d.sitzung ? { thema: d.thema, harness: d.harness, sitzung: d.sitzung } : null;
     el("chat-senden").classList.toggle("hidden", !mitlesenZiel);
     if (!d.sitzung) { kopf.textContent = d.grund || d.fehler || "Kein Chat gefunden."; leeren(liste); return; }
     knoten("b", (NAME[d.harness] || d.harness) + " · " + (MITLESEN_STATUS[d.status] || "Zustand unbekannt"), kopf);
     kopf.appendChild(document.createTextNode(" · Sitzung " + d.sitzung + " · zuletzt " + (chatZeit(d.zeit) || "unbekannt")));
+    if (chatQuittung && (chatQuittung.sid !== d.sitzung ||
+        (d.auftrag && Date.parse(d.auftrag.zeit) >= Date.parse(chatQuittung.zeit)))) {
+      chatQuittung = null;
+      if (!chatSendet) chatStatus("");
+    }
     var a = d.auftrag;      // #425: eingereiht, abgeholt und begonnen sind drei verschiedene Dinge
     if (a && a.meldung) { knoten("div", "Letzte Nachricht" + (chatZeit(a.zeit) ? " · " + chatZeit(a.zeit) : "") + ": " + a.meldung, kopf,
       "ml-auftrag " + a.status); }
@@ -2361,6 +2559,7 @@ def render_js() -> str:
     }
   }
   // #371: Enter sendet an die gezeigte Sitzung; der Server prüft sie erneut. Kein automatischer zweiter Versuch.
+  var chatQuittung = null;
   function chatStatus(text, warn) {
     el("chat-status").textContent = text;
     el("chat-status").classList.toggle("warn", !!warn);
@@ -2369,6 +2568,7 @@ def render_js() -> str:
   async function chatSenden() {
     var feld = el("chat-text"), text = feld.value, ziel = mitlesenZiel, lauf = mitlesenLauf;
     if (chatSendet || !ziel || !text.trim()) { return; }
+    chatQuittung = null;
     chatSendet = true; feld.readOnly = true; chatKnopf();
     chatStatus("Wird gesendet …");
     var meldung, gut = false;
@@ -2382,9 +2582,10 @@ def render_js() -> str:
       meldung = "Verbindung unterbrochen. Bitte im Chat nachsehen, bevor du erneut sendest.";
     }
     chatSendet = false; feld.readOnly = false;
-    if (lauf === mitlesenLauf) {
+    if (lauf === mitlesenLauf && mitlesenZiel && ziel.sitzung === mitlesenZiel.sitzung) {
       if (gut) { feld.value = ""; }
-      chatStatus(meldung, !gut);
+      chatQuittung = d && d.zeit ? { sid: ziel.sitzung, zeit: d.zeit } : null;
+      chatStatus(meldung, !gut || (d && d.status === "wartet_auf_weckung"));
     }
     chatKnopf();
   }
@@ -2402,7 +2603,7 @@ def render_js() -> str:
   async function mitlesenStart(projekt, harness) {
     var lauf = ++mitlesenLauf, takt = 4000;
     mitlesenZiel = null; el("chat-text").value = ""; el("chat-senden").classList.add("hidden");
-    chatStatus(""); chatKnopf();
+    chatQuittung = null; chatStatus(""); chatKnopf();
     mitlesenMarke = "";
     el("mitlesen-kopf").textContent = "Chat wird geladen …";
     leeren(el("mitlesen-liste"));
@@ -2488,6 +2689,22 @@ def render_js() -> str:
     el("terminal-stop").disabled = true;
     el("terminal-wahl").disabled = el("terminal-start").disabled = false;
     terminalStatus(grund || "");
+  }
+  function terminalVerbinden(id, programm) {
+    if (!id) return;
+    if (terminalTakt) { clearInterval(terminalTakt); terminalTakt = null; }
+    var wahl = el("terminal-wahl");
+    if (programm) wahl.value = programm;
+    terminalZeigen(true);
+    el("terminal-bereich").classList.add("offen");
+    el("terminal-wahl").disabled = el("terminal-start").disabled = true;
+    el("terminal-ausgabe").textContent = "";
+    el("terminal-eingabe").value = "";
+    terminalId = id; terminalSeit = 0;
+    el("terminal-stop").disabled = false;
+    terminalStatus((programm || wahl.value) + ": Originalchat verbunden …");
+    terminalTakt = setInterval(terminalHolen, 700);
+    terminalHolen();
   }
   function terminalMitResume(harness, id) {
     if (!id || el("terminal-start").disabled) return;
@@ -2715,6 +2932,17 @@ def render_js() -> str:
     }
     if (typeof t.weiter === "boolean") {      // #200
       feld("Nach einer Aufgabe die nächste starten", [{ wert: true, text: "ja" }, { wert: false, text: "nein" }], t.weiter, "weiter", function (v) { return v === "true"; });
+    }
+    if (typeof t.anstoss === "boolean") {      // #632
+      feld("Orbi antwortet, wenn der Chat stehen bleibt", [{ wert: true, text: "ja" }, { wert: false, text: "nein" }], t.anstoss, "anstoss", function (v) { return v === "true"; });
+    }
+    var zielHier = Object.values((board && board.codexziele) || {}).filter(function (z) { return z.thema === t.thema && z.knopf; })[0];
+    if (zielHier) {      // #593: auch für Projekte ohne wartende Aufgaben
+      var zielZeile = knoten("div", zielHier.text + " ", eltern, "detail-zeile");
+      steuerKnopf(zielZeile, "Ziel fortsetzen", function () { steuerAktion("zielstart", t.thema, true); });
+    }
+    if (typeof t.zielweiter === "boolean") {      // #593
+      feld("Codex-Ziel nach dem Limit selbst fortsetzen", [{ wert: true, text: "ja" }, { wert: false, text: "nein" }], t.zielweiter, "zielweiter", function (v) { return v === "true"; });
     }
     if (typeof t.landen === "boolean") {      // #432
       feld("Pull Requests zu Ende bringen", [{ wert: true, text: "ja" }, { wert: false, text: "nein" }], t.landen, "landen", function (v) { return v === "true"; });
@@ -2993,13 +3221,57 @@ def render_js() -> str:
     steuerAbrufen(steuerungOeffnen);
   });
 
-  // #426: × an Hinweiszeilen. Weggeklickt bleibt ein Hinweis weg, bis sich die Lage ändert; Uhrzeiten allein zählen nicht.
+  // #426, #565: × an Hinweiszeilen. Weggeklickt bleibt ein Hinweis weg, bis bestätigte Entwarnung oder ein neues
+  // Limitfenster eintritt; Messlücken (UNBEKANNT / leere Messung / Teilantwort) und reine Uhrzeitänderungen setzen nichts zurück.
   var hinweisZu = {};
   try { hinweisZu = JSON.parse(localStorage.getItem("orbitdesk_hinweis_zu") || "{}") || {}; } catch (e) {}
   function hinweisLage(text) { return String(text).replace(/[0-9]+/g, "0"); }
   function hinweisMerken(art, lage) {
     if (lage) { hinweisZu[art] = lage; } else if (art in hinweisZu) { delete hinweisZu[art]; } else { return; }
     try { localStorage.setItem("orbitdesk_hinweis_zu", JSON.stringify(hinweisZu)); } catch (e) {}
+  }
+  function limitFenster(reset) {
+    var ms = Date.parse(String(reset || ""));
+    return isNaN(ms) ? "" : String(Math.round(ms / 900000));   // 15-Min-Raster gegen kleine Uhrzeit-Schwankungen
+  }
+  function limitGemerkt() {
+    var roh = hinweisZu.limit;
+    if (!roh) { return null; }
+    if (typeof roh === "string") { return { lage: roh, harnesse: [], fenster: {} }; }
+    if (typeof roh === "object" && typeof roh.lage === "string") {
+      return { lage: roh.lage, harnesse: Array.isArray(roh.harnesse) ? roh.harnesse : [],
+               fenster: roh.fenster && typeof roh.fenster === "object" ? roh.fenster : {} };
+    }
+    return null;
+  }
+  function limitEntwarnungBestaetigt(kontingente, gemerkt) {
+    if (!gemerkt || !gemerkt.harnesse.length || !kontingente.length) { return false; }
+    var staende = {};
+    kontingente.forEach(function (k) {
+      if (k && k.harness) { staende[k.harness] = String(k.zustand || "").toUpperCase(); }
+    });
+    return gemerkt.harnesse.every(function (h) {
+      var z = staende[h];
+      return !!z && z !== "LIMIT" && z !== "UNBEKANNT";
+    });
+  }
+  function limitNeuesFenster(limitListe, gemerkt) {
+    if (!gemerkt) { return true; }
+    return limitListe.some(function (k) {
+      var neu = limitFenster(k.reset), alt = gemerkt.fenster[k.harness] || "";
+      return !!neu && !!alt && neu !== alt;
+    });
+  }
+  function limitDauerhafteSperre(grundText) {
+    return /kein Chat|nicht verbunden|fester Master|fest gewählt|Auto-Freigabe aus|bleibt immer bei Hermes/i.test(String(grundText || ""));
+  }
+  function limitLageSchluessel(limitListe, wirkung, automatik) {
+    var h = limitListe.map(function (k) { return k.harness; }).sort().join(",");
+    // #565: Bekannte dauerhafte Sperrgründe gehören in die Projektsteuerung; handlungsrelevante Änderungen bleiben unterscheidbar.
+    var relevant = (wirkung.liste || []).map(function (zeile) {
+      return limitDauerhafteSperre(zeile) ? zeile.split(":")[0] + ":sperre" : zeile;
+    }).sort().join("|");
+    return hinweisLage(h + "|" + relevant + "|" + (automatik === true));
   }
   function hinweisKnopf(eltern, fn) {
     var b = knoten("button", "×", eltern, "mini-knopf hinweis-zu");
@@ -3027,9 +3299,9 @@ def render_js() -> str:
   function limitWirkung(automatik, themen, limit) {
     var frage = automatik ? "" : " Automatisch weitermachen?";
     var bekannt = themen.filter(function (t) { return t.aussicht; });
-    if (!bekannt.length) { return { text: "Welche Projekte weiterlaufen, ist gerade nicht prüfbar." + frage, liste: [], bleibt: 0 }; }
+    if (!bekannt.length) { return { text: "Welche Projekte weiterlaufen, ist gerade nicht prüfbar." + frage, liste: [], bleibt: 0, pruefbar: false }; }
     var betroffen = bekannt.filter(function (t) { return limit.indexOf(t.aussicht.von) >= 0; });
-    if (!betroffen.length) { return { text: "Kein Projekt ist betroffen." + frage, liste: [], bleibt: 0 }; }
+    if (!betroffen.length) { return { text: "Kein Projekt ist betroffen." + frage, liste: [], bleibt: 0, pruefbar: true }; }
     function gruppen(liste, schluessel) {      // gleiche Fortsetzung oder gleicher Grund: ein Satz für alle
       var folge = [], nach = {};
       liste.forEach(function (t) {
@@ -3055,6 +3327,7 @@ def render_js() -> str:
     return {
       text: saetze.join(" ") + frage,
       bleibt: bleibt.length,
+      pruefbar: true,
       liste: betroffen.map(function (t) {
         return t.thema + ": " + (t.aussicht.wechselt ? "macht mit " + (NAME[t.aussicht.ziel] || t.aussicht.ziel) + " weiter" : "bleibt stehen, " + grund(t));
       })
@@ -3064,15 +3337,31 @@ def render_js() -> str:
     var z = el("limit-frage");
     leeren(z); z.classList.add("hidden"); z.classList.remove("info");
     if (!steuer || !board) { return; }
-    var limit = (board.kontingente || []).filter(function (k) { return k.zustand === "LIMIT"; });
-    if (!limit.length) { hinweisMerken("limit", ""); return; }
+    var kontingente = board.kontingente || [];
+    var limit = kontingente.filter(function (k) { return String(k.zustand || "").toUpperCase() === "LIMIT"; });
+    var gemerkt = limitGemerkt();
+    if (!limit.length) {
+      // #565: Nur bestätigte Entwarnung aller geschlossenen Limit-Harnesses setzt zurück, nie Messlücken/Teilantworten.
+      if (limitEntwarnungBestaetigt(kontingente, gemerkt)) { hinweisMerken("limit", ""); }
+      return;
+    }
     var namen = limit.map(function (k) { return (NAME[k.harness] || k.harness) + (k.reset ? " (frei ab " + uhrzeit(k.reset) + ")" : ""); });
     var wirkung = limitWirkung(steuer.automatik === true, steuer.themen || [], limit.map(function (k) { return k.harness; }));
     var text = namen.join(", ") + (namen.length > 1 ? " sind" : " ist") + " im Limit. " + wirkung.text;
-    // Die Lage: wer im Limit ist und was aus jedem Projekt wird. Eine neue Uhrzeit allein holt den Hinweis nicht zurück.
-    var lage = hinweisLage(limit.map(function (k) { return k.harness; }).sort().join(",") + "|" + wirkung.liste.slice().sort().join("|") + "|" + (steuer.automatik === true));
-    if (hinweisZu.limit === lage) { return; }
-    function zu() { hinweisMerken("limit", lage); limitFrage(); }
+    var harnesse = limit.map(function (k) { return k.harness; }).sort();
+    var lage = limitLageSchluessel(limit, wirkung, steuer.automatik === true);
+    var neuesFenster = limitNeuesFenster(limit, gemerkt);
+    if (gemerkt && !neuesFenster) {
+      var alleBekannt = harnesse.every(function (h) { return gemerkt.harnesse.indexOf(h) >= 0; });
+      // Bei Teilantwort (Steuerungs-Aussicht kurz leer) oder identischem Sachverhalt/Fenster geschlossen lassen.
+      if (gemerkt.lage === lage || (!wirkung.pruefbar && alleBekannt)) { return; }
+    }
+    function zu() {
+      var fenster = {};
+      limit.forEach(function (k) { fenster[k.harness] = limitFenster(k.reset); });
+      hinweisMerken("limit", { lage: lage, harnesse: harnesse, fenster: fenster });
+      limitFrage();
+    }
     z.title = wirkung.liste.join("\n");
     if (steuer.automatik === true) {
       if (!wirkung.bleibt) { z.classList.add("info"); }
@@ -3165,14 +3454,38 @@ def render_js() -> str:
     nurUngeklaert = !nurUngeklaert;
     filter = ""; zeigen();
   });
-  function startLeiste(k, nummer) {
+  // #594: Ein Start je Projekt, nicht an jeder Aufgabe. Es startet die oberste startbare; Ziehen oder die Pfeile ändern die Reihenfolge.
+  function projektStart(l, p, eigene, daten) {
+    var k = knoten("div", undefined, l, "projektstart"), pf = projektfolge();
+    var stand = eigene.map(function (e) { return { i: e.i, s: kartenStatus(e.i, daten) }; });
+    var frei = stand.filter(function (x) { return x.s.startklar; })[0];
+    if (frei) {
+      knoten("div", "Als Nächstes: #" + frei.i.nummer + " " + kurzTitel(frei.i.titel), k, "starthinweis");
+      if (frei.s.hinweis) { knoten("div", frei.s.hinweis, k, "starthinweis"); }
+      startLeiste(k, frei.i.nummer, p);
+    } else if (stand.length) { knoten("div", stand[0].s.grund, k, "sperrgrund"); }
+    var kanban = knoten("button", "Kanban + Chat", k, "folgeauto"); kanban.type = "button";
+    kanban.addEventListener("click", function () { fokusZeigen((stand[0] && stand[0].s.thema) || p); });
+    if (!Array.isArray(pf.weiter)) { return; }      // Stand nicht lesbar: kein Schalter, statt etwas Falsches zu zeigen
+    var an = pf.weiter.indexOf(p) >= 0, knopf = knoten("button", "↻ Automatik " + (an ? "an" : "aus"), k, "folgeauto" + (an ? " an" : ""));
+    knopf.type = "button"; knopf.setAttribute("aria-pressed", String(an));
+    knopf.setAttribute("aria-label", "Warteschlange von " + p + " von allein abarbeiten");
+    knopf.title = "An: Nach jedem Merge startet die oberste Aufgabe von allein. Das verbraucht Kontingent. Die erste startest du selbst.";
+    knopf.addEventListener("click", function () {
+      var vorher = projektfolge(), rest = (vorher.weiter || []).filter(function (x) { return x !== p; });
+      board.projektfolge = Object.assign({}, vorher, { weiter: an ? rest : rest.concat(p) });
+      dockZeigen();
+      folgeSenden("/api/projekt/folge", { projekt: p, weiter: !an }, "projektfolge", vorher);
+    });
+  }
+  function startLeiste(k, nummer, p) {
     var zeile = knoten("div", undefined, k, "start");
     var wahl = knoten("select", undefined, zeile);
     wahl.setAttribute("aria-label", "Harness für #" + nummer);
     var auto = knoten("option", "⚡ Automatisch (Kapazität)", wahl); auto.value = "auto";
     REIHE.forEach(function (h) { var o = knoten("option", treibstoffText(h), wahl); o.value = h; });
-    wahl.value = startWahl[nummer] || "auto";
-    wahl.addEventListener("change", function () { startWahl[nummer] = wahl.value; });
+    wahl.value = startWahl[p] || "auto";
+    wahl.addEventListener("change", function () { startWahl[p] = wahl.value; });
     var los = knoten("button", "🚀 Starten", zeile); los.type = "button";
     los.addEventListener("click", function () { auftragStarten(nummer, wahl.value); });
   }
@@ -3201,11 +3514,12 @@ def render_js() -> str:
       btn.addEventListener("click", function() {
         var i = Math.min(index, index + d), raum = k.closest && k.closest("#fokus-inhalt, #sp-auftraege");
         btn.disabled = true;
+        var lauf = folgeBeginn("reihenfolge");
         fetch("/api/issue/folge", {method:"POST", headers:{Authorization:"Bearer " + token(),
           "Content-Type":"application/json"}, body:JSON.stringify({vorher:liste[i], nachher:liste[i+1]})})
           .then(function(r) { return r.json().then(function(x) {
             if (!r.ok || !x.reihenfolge) { throw new Error(x.fehler || "Sortierung nicht gespeichert"); }
-            board.reihenfolge = x.reihenfolge;
+            folgeEnde("reihenfolge", lauf, x.reihenfolge); lauf = 0;
             dockZeigen();
             if (fertig) { fertig(); }
             if (raum) {      // mit der Tastatur mehrmals hintereinander verschieben
@@ -3214,7 +3528,7 @@ def render_js() -> str:
               if (wieder) { wieder.focus(); }
             }
           }); })
-          .catch(function(err) { btn.disabled = false; fehlerZeigen(err.message); });
+          .catch(function(err) { if (lauf) { folgeEnde("reihenfolge", lauf); } btn.disabled = false; fehlerZeigen(err.message); });
       });
     });
   }
@@ -3222,14 +3536,29 @@ def render_js() -> str:
   var ziehen = null;           // { art: "projekt" | "aufgabe", wert, projekt }; solange zeichnet die Liste nicht neu
   function projektfolge() { return (board && board.projektfolge) || { folge: [], zu: [], grenze: 3, arbeiten: 0 }; }
   function projektRang(p) { var i = projektfolge().folge.indexOf(p); return i < 0 ? 1000000 : i; }
-  function folgeSenden(pfad, daten, feld) {
+  // #528: Der letzte Klick gilt, bis der Server ihn bestätigt hat. Ein Board, das vor oder während der Änderung abgerufen wurde
+  // oder dem die Einstellung fehlt, lässt die Liste stehen, statt alles auf- oder zuzuklappen.
+  var folgeLauf = { projektfolge: 0, reihenfolge: 0 }, folgeOffen = { projektfolge: 0, reihenfolge: 0 };
+  function folgeBeginn(feld) { folgeOffen[feld] += 1; folgeLauf[feld] += 1; return folgeLauf[feld]; }
+  function folgeEnde(feld, nr, wert) {
+    folgeOffen[feld] -= 1;
+    if (nr === folgeLauf[feld] && wert) { board[feld] = wert; }      // eine überholte Antwort ändert nichts mehr
+  }
+  function folgeBewahren(neu, alt, seit) {
+    Object.keys(folgeLauf).forEach(function (feld) {
+      if (alt && alt[feld] && (!neu[feld] || folgeOffen[feld] || folgeLauf[feld] !== seit[feld])) { neu[feld] = alt[feld]; }
+    });
+    return neu;
+  }
+  function folgeSenden(pfad, daten, feld, vorher) {
+    var nr = folgeBeginn(feld);
     return fetch(pfad, { method: "POST", body: JSON.stringify(daten),
       headers: { Authorization: "Bearer " + token(), "Content-Type": "application/json" } })
       .then(function (r) { return r.json().then(function (x) {
         if (!r.ok || !x[feld]) { throw new Error(x.fehler || "Nicht gespeichert"); }
-        board[feld] = x[feld]; dockZeigen();
+        folgeEnde(feld, nr, x[feld]); dockZeigen();
       }); })
-      .catch(function (err) { fehlerZeigen(err.message); dockZeigen(); });
+      .catch(function (err) { folgeEnde(feld, nr, vorher); fehlerZeigen(err.message); dockZeigen(); });
   }
   function anStelle(liste, wert, ziel, danach) {     // neue Reihenfolge, wenn wert vor oder hinter ziel landet
     var rest = liste.filter(function (x) { return x !== wert; }), i = rest.indexOf(ziel);
@@ -3274,27 +3603,49 @@ def render_js() -> str:
     });
   }
   function projekteOrdnen(liste) {
-    board.projektfolge = Object.assign({}, projektfolge(), { folge: liste });    // sofort zeigen, Server bestätigt
+    var vorher = projektfolge();
+    board.projektfolge = Object.assign({}, vorher, { folge: liste });    // sofort zeigen, Server bestätigt
     dockZeigen();
-    return folgeSenden("/api/projekt/folge", { folge: liste }, "projektfolge");
+    return folgeSenden("/api/projekt/folge", { folge: liste }, "projektfolge", vorher);
   }
+  var anstossOffen = {};      // bleibt beim Auffrischen aufgeklappt
   function projektKopf(l, p, anzahl) {
     var zu = projektfolge().zu.indexOf(p) >= 0, a = belegung(p), g = knoten("div", undefined, l, "gruppe projekt");
     g.dataset.projekt = p; g.tabIndex = 0; g.setAttribute("role", "button"); g.setAttribute("aria-expanded", String(!zu));
     g.title = "Klick klappt ein oder auf. Ziehen oder Alt + Pfeiltaste ändert die Reihenfolge.";
     knoten("span", "⠿", g, "griff"); knoten("span", (zu ? "▸ " : "▾ ") + p + " · " + anzahl, g);
     if (a && a.status === "aktiv" && a.harness) { knoten("span", (NAME[a.harness] || a.harness) + " arbeitet", g, "arbeitet"); }
+    var wartet = ((board && board.chat_wartet) || {})[p];      // #597
+    if (wartet) { knoten("div", wartet.satz || wartet.text, g, "warum"); }
+    var anstoss = ((board && board.anstoesse) || {})[p];      // #632: Orbi hat geantwortet oder braucht den Nutzer
+    if (anstoss) {
+      var kasten = knoten("details", undefined, g, "warum anstoss");
+      kasten.open = !!anstossOffen[p];
+      kasten.addEventListener("toggle", function () { anstossOffen[p] = kasten.open; });
+      knoten("summary", anstoss.text + " " + datum(new Date(anstoss.zeit * 1000).toISOString()), kasten);
+      if (anstoss.frage) { knoten("div", "Frage: " + anstoss.frage, kasten); }
+      if (anstoss.antwort) { knoten("div", "Orbi: " + anstoss.antwort, kasten); }
+      ["click", "keydown"].forEach(function (art) { kasten.addEventListener(art, function (ev) { ev.stopPropagation(); }); });
+    }
+    var zielStand = ((board && board.codexziele) || {})[p];      // #593
+    if (zielStand) {
+      var zz = knoten("div", zielStand.text + " ", g, "warum codexziel");
+      if (zielStand.knopf) {
+        var zk = knoten("button", "Ziel fortsetzen", zz);
+        zk.type = "button";
+        zk.addEventListener("click", function (ev) { ev.stopPropagation(); steuerAktion("zielstart", zielStand.thema, true); });
+        zk.addEventListener("keydown", function (ev) { ev.stopPropagation(); });
+      }
+    }
     if ((projektfolge().weiter || []).indexOf(p) >= 0) {
       var f = ((board && board.folgestarts) || {})[p], laeuft = a && a.status === "aktiv" && a.harness;
-      var auto = knoten("span", laeuft ? "↻" : "↻ macht weiter", g, laeuft ? "" : "arbeitet");
-      auto.title = f && f.auto ? f.text : "Nach dem nächsten Merge startet die oberste Aufgabe von allein. Aus geht das im Projekt.";
-      if (f && f.auto && !laeuft) { knoten("div", "Nächste Aufgabe: " + f.text, g, "warum"); }
+      if (f && f.auto && !laeuft) { knoten("div", "Nächste Aufgabe: " + (f.satz || f.text), g, "warum"); }
     }
     function klappen() {
       var stand = projektfolge(), rest = stand.zu.filter(function (x) { return x !== p; });
       board.projektfolge = Object.assign({}, stand, { zu: zu ? rest : rest.concat(p) });
       dockZeigen();
-      folgeSenden("/api/projekt/folge", { projekt: p, zu: !zu }, "projektfolge");
+      folgeSenden("/api/projekt/folge", { projekt: p, zu: !zu }, "projektfolge", stand);
     }
     g.addEventListener("click", klappen);
     g.addEventListener("keydown", function (ev) {
@@ -3443,8 +3794,8 @@ def render_js() -> str:
     return {
       titel: arbeitName(w), issue: issue, jetzt: lage + " · " + fehlt,
       beschreibung: issue ? { art: "issue", nummer: issue.nummer } : pr ? { art: "pr", nummer: pr.nummer } : null,
-      zeilen: (issue ? [] : ["Lage: " + lage, "Stand: " + fehlt]).concat("Branch: " + (w.branch || "–"))
-        .concat(/^(pr|landung)-\d+$/.test(w.name) ? [] : ["Arbeitsordner: " + w.name]),
+      zeilen: [lageSatz(w)].concat(issue ? [] : ["Lage: " + lage, "Stand: " + fehlt]).concat("Branch: " + (w.branch || "–"))
+        .concat(/^(pr|landung)-\d+$/.test(w.name) ? [] : ["Arbeitsordner: " + w.name], issue ? issueZeitVoll(issue) : []),
       harness: h, sessionId: terminalZiel(ta), thema: w.projekt, worktree: w.name, imLimit: ohneTreibstoff(h),
       commitsVon: /^(pr|landung)-\d+$/.test(w.name) ? "" : w.name,
       gelandet: z === "gelandet", url: pr ? pr.url : ""
@@ -3492,15 +3843,17 @@ def render_js() -> str:
         if (e.p) {
           zugeklappt = projektKopf(l, e.p, zahlen[e.p] - (b.issues || []).filter(function (i) {
             return begonnen[i.nummer] && issueProjekt(i) === e.p; }).length);
+          projektStart(l, e.p, issues.filter(function (x) { return x.p === e.p; }), b);
         } else { knoten("div", "Ohne Projekt · " + stand.ohne, l, "gruppe"); }
       }
       if (zugeklappt) { return; }
       var status = kartenStatus(e.i, b), thema = status.thema;
       var vorgemerkt = (b.folgestarts || {})[projektKey(thema || e.p)];
-      if (vorgemerkt && vorgemerkt.auto && vorgemerkt.phase === "offen") { vorgemerkt = null; }     // wartet nur: Start von Hand bleibt möglich
+      if (vorgemerkt && (vorgemerkt.ueberholt || vorgemerkt.auto && vorgemerkt.phase === "offen")) { vorgemerkt = null; }     // wartet nur oder ist überholt (#594): Start von Hand bleibt möglich
       var platz = belegung(thema || e.p);
       var badge = vorgemerkt && vorgemerkt.ziel === e.i.nummer ? "RESERVIERT" :
-        platz || vorgemerkt ? "WARTESCHLANGE" : status.startklar ? "BEREIT" : e.p ? "OFFEN" : "ZUORDNEN";
+        !e.p ? "ZUORDNEN" : status.startklar && !issues.some(function (x) {      // #594: genau die, die der Projektkopf startet
+          return x.p === e.p && position(x) < position(e) && kartenStatus(x.i, b).startklar; }) ? "ALS NÄCHSTES" : "WARTESCHLANGE";
       var warteliste = wartend(e.p), rang = warteliste.indexOf(e.i.nummer);
       var vorgaenger = rang > 0 ? warteliste[rang - 1] : platz && platz.issue;
       var info = platz ? (vorgaenger ? "Nach #" + vorgaenger : "Nach der laufenden Arbeit") : (e.i.labels || []).join(", ");
@@ -3508,27 +3861,26 @@ def render_js() -> str:
         "", "i" + e.i.nummer, badge, status.startklar ? "blau" : "warn", {
           titel: "Issue #" + e.i.nummer + " · " + e.i.titel,
           zeilen: ["Projekt: " + (e.p || "nicht zugeordnet"), "Labels: " + ((e.i.labels || []).join(", ") || "keine")]
-            .concat(thema && taetigkeitVon(thema) ? ["Tätigkeit im Thema: " + taetigText(taetigkeitVon(thema))] : []),
+            .concat(issueZeitVoll(e.i), thema && taetigkeitVon(thema) ? ["Tätigkeit im Thema: " + taetigText(taetigkeitVon(thema))] : []),
           thema: thema || "", url: e.i.url, nummer: e.i.nummer, issue: e.i, beschreibung: { art: "issue", nummer: e.i.nummer }, wartet: e.p, jetzt: function () {
             var liste = wartend(e.p), stelle = liste.indexOf(e.i.nummer), davor = stelle > 0 ? liste[stelle - 1] : platz && platz.issue;
             return "Wartet" + (stelle >= 0 ? " auf Platz " + (stelle + 1) + " von " + liste.length : "") + (davor ? ", nach #" + davor : "");
           }
         });
       worumZeigen(k, e.i);
+      issueZeitZeigen(k, e.i);
       if (e.p) { nimmtAn(k, "projekt", e.p, e.p); }
       if (!(vorgemerkt && vorgemerkt.ziel)) {
         sortierKnopf(k, e.p, e.i.nummer);
         if (e.p && rang >= 0 && warteliste.length > 1) { ziehbar(k, "aufgabe", e.i.nummer, e.p); }
       }
-      if (!platz && !vorgemerkt && status.hinweis) { knoten("div", status.hinweis, k, "starthinweis"); }
-      if (!platz && !vorgemerkt && status.startklar) { startLeiste(k, e.i.nummer); }
-      else if (!platz && !vorgemerkt) {
-        if (status.grund !== "Ohne Projekt") { knoten("div", status.grund, k, "sperrgrund"); }
-        if (!e.p) {
-          var zu = knoten("button", "Projekt zuordnen", k);
-          zu.type = "button";
-          zu.addEventListener("click", function () { projektDialog(e.i.nummer, ""); });
-        }
+      // #594: Gestartet wird am Projektkopf. An der Aufgabe steht nur ein Grund, den der Kopf nicht schon nennt.
+      var kopfGrund = e.p ? kartenStatus(issues.filter(function (x) { return x.p === e.p; })[0].i, b).grund : "Ohne Projekt";
+      if (!status.startklar && status.grund !== kopfGrund) { knoten("div", status.grund, k, "sperrgrund"); }
+      if (!e.p) {
+        var zu = knoten("button", "Projekt zuordnen", k);
+        zu.type = "button";
+        zu.addEventListener("click", function () { projektDialog(e.i.nummer, ""); });
       }
     }, kopf.leer);
     spalte("sp-flug", flug, function (l, w) {
@@ -3568,7 +3920,7 @@ def render_js() -> str:
         (CI_TEXT[p.ci] ? " · " + CI_TEXT[p.ci] : "") + (lp ? " · " + lp.hinweis : ""), p.url, harnessVon(p.projekt),
         prKennung(p), ciPill, ciArt, {
           titel: "PR #" + p.nummer + " · " + p.titel,
-          zeilen: ["Branch: " + p.branch, "Projekt: " + (p.projekt || "–"), "CI-Stand: " + (CI_TEXT[p.ci] || "keine Prüfung"),
+          zeilen: [lageSatz(arbeit), "Branch: " + p.branch, "Projekt: " + (p.projekt || "–"), "CI-Stand: " + (CI_TEXT[p.ci] || "keine Prüfung"),
                    "Merge-Zustand: " + (MERGE_TEXT[p.merge] || "wird geprüft"),
                    lp ? "Landereihe: Platz " + lp.platz + " · " + lp.hinweis : p.merge === "gelandet" ? "Landereihe: schon in main" : "Landereihe: noch nicht"]
             .concat(p.landung ? ["Stand: " + p.landung.stand.join(", "), "Nächster Schritt: " + p.landung.schritt] : []),
@@ -3577,7 +3929,7 @@ def render_js() -> str:
         });
       worumZeigen(kp, zuIssue);
       var wache = (b.landungen || {})[p.nummer];      // #432: was OrbitDesk dafür getan hat
-      if (wache) { knoten("div", "Wache · " + wache.text, kp, "unter"); }
+      if (wache) { knoten("div", wache.satz || wache.text, kp, "unter"); }
       if (!fliegt[p.branch]) { knoten("div", "Wartet · " + parkGrund(p), kp, "unter"); }
     }
     var warOffen = !!el("sp-schild").querySelector("details.wartende-prs[open]");
@@ -3621,15 +3973,34 @@ def render_js() -> str:
           beschreibung: { art: "pr", nummer: p.nummer }
         });
     }, gelandetReiter === "offen" ? "Alles aufgeräumt." : "noch keine gemergten PRs");
-    Object.keys(b.folgestarts || {}).forEach(function (name) {
+    // #562: Aufräumen zeigt ausschließlich verbleibende Branches/Arbeitsordner.
+    // Folgeaufträge erscheinen getrennt unter „In Arbeit“ (versand/quittiert/überholt) bzw. „Warteschlange“ (offen).
+    folgestartsZeigen(b);
+  }
+  function folgestartsZeigen(b) {
+    Object.keys((b && b.folgestarts) || {}).forEach(function (name) {
       if (!sichtbar(name)) { return; }
-      var f = b.folgestarts[name], dock = el("sp-gelandet");
-      var leer = dock.querySelector(".leer");
+      var f = b.folgestarts[name];
+      if (!f) { return; }
+      var aktiv = f.phase === "versand" || f.phase === "quittiert" || !!f.ueberholt;
+      var zielSpalte = el(aktiv ? "sp-flug" : "sp-auftraege");
+      if (!zielSpalte) { return; }
+      var leer = zielSpalte.querySelector(".leer");
       if (leer) { leer.remove(); }
-      var zeile = knoten("div", undefined, null, "landereihe");
-      knoten("b", name + " · PR #" + f.pr + (f.ziel ? " → #" + f.ziel : ""), zeile);
-      knoten("div", f.text, zeile, "unter");
-      dock.insertBefore(zeile, dock.firstChild);
+      var zeile = knoten("div", undefined, null, "landereihe folgestart-eintrag" + (f.ueberholt ? " warn" : ""));
+      var quelle = "PR #" + f.pr + (f.issue ? " (#" + f.issue + ")" : "");
+      var ziel = f.ziel ? "#" + f.ziel : "nächste offene Aufgabe";
+      knoten("b", "Folgeauftrag · " + name + " · " + quelle + " → " + ziel, zeile);
+      var meta = [];
+      if (f.zeit) { meta.push("Stand " + datum(f.zeit)); }
+      meta.push(f.empfang_bestaetigt ? ("Empfang bestätigt" + (f.empfang_zeit ? " " + datum(f.empfang_zeit) : "")) : "Empfang unbestätigt");
+      meta.push(f.arbeitsbeginn ? "Arbeitsbeginn beobachtet" : "Arbeitsbeginn offen");
+      if (f.ueberholt) {
+        meta.push("ungeklärt/überholt" + (f.aktives_issue ? " · aktiv #" + f.aktives_issue : ""));
+      }
+      knoten("div", meta.join(" · "), zeile, "unter");
+      knoten("div", f.satz || f.text || "", zeile, "unter");
+      zielSpalte.insertBefore(zeile, zielSpalte.firstChild);
     });
   }
 
@@ -3667,6 +4038,7 @@ def render_js() -> str:
   }
 
   function signaleAnzeigen(d) {
+    if (d.technik && d.belegungen) { d.belegungen = Object.assign({}, d.belegungen, d.technik.belegungen); }
     var alt = board.belegungen || {}, neu = {};
     var wechsel = Object.keys(d.belegungen || {}).some(function (name) { return !alt[name]; });
     Object.keys(alt).forEach(function (name) {
@@ -3749,10 +4121,11 @@ def render_js() -> str:
   function standNeu() {
     if (standNeuLaeuft) { return; }
     standNeuLaeuft = true; standKnopfZeigen();
+    var seit = Object.assign({}, folgeLauf);
     fetch("/api/board/neu", { method: "POST", headers: { Authorization: "Bearer " + token(), "Content-Type": "application/json" }, body: "{}" })
       .then(function (r) { return r.json().then(function (d) { if (!r.ok) { throw new Error(d.fehler || "HTTP " + r.status); } return d; }); })
       .then(function (d) {
-        standNeuLaeuft = false; boardUebernehmen(d);
+        standNeuLaeuft = false; boardUebernehmen(folgeBewahren(d, board, seit));
         if (!d.neu_gelesen) { fehlerZeigen("Neu lesen ist gescheitert, angezeigt wird der letzte Stand."); }
         else if (githubFehlt(d)) { fehlerZeigen("GitHub antwortet nicht. Arbeitsordner, Branches und Chats sind neu gelesen, Issues und Pull Requests zeigen den letzten Stand."); }
       })
@@ -3760,16 +4133,32 @@ def render_js() -> str:
   }
   el("stand-neu").addEventListener("click", standNeu);
 
+  // #529: Von sonst gesperrten Projekten kommt nur ein technischer Auszug, getrennt unter `technik`. Erst hier wird er sichtbar.
+  function technikEinfuegen(b) {
+    var t = b.technik;
+    if (!t) { return b; }
+    ["worktrees", "prs", "gelandet"].forEach(function (feld) {
+      var dazu = (t[feld] || []).map(function (e) { return Object.assign({}, e, { technik: true }); });
+      b[feld] = (b[feld] || []).concat(dazu);
+      b.sensibel_anzahl = Math.max(0, (b.sensibel_anzahl || 0) - dazu.length);
+    });
+    b.gelandet.sort(function (x, y) { return String(y.gemergt || "").localeCompare(String(x.gemergt || "")); });
+    b.belegungen = Object.assign({}, b.belegungen, t.belegungen);
+    delete b.technik;
+    return b;
+  }
   function boardUebernehmen(b) {
+    technikEinfuegen(b);
     board = b;
     signalZeitZeigen(b); standKnopfZeigen(); ladenPlanen(b.stand_alter_s || 0);
     // #235: bekannte Projekte fuer die Zuordnung im Detail
     themenListe = (b.themen || []).map(function (t) { return t.thema || t.name || String(t); }).filter(Boolean);
     energieZeigen(b.kontingente || [], b.abos || [], b.kosten || {});
     var alter = typeof b.stand_alter_s === "number" ? " · Stand vor " + Math.round(b.stand_alter_s) + " s" : "";
+    var ghAbruf = b.github_abruf ? " · GitHub " + datum(b.github_abruf) : "";
     el("stand").firstChild.textContent = (b.worktrees || []).length + " Worktrees · " + (b.prs || []).length +
       " PRs · " + (b.issues || []).length + " Issues" + (b.sensibel_anzahl ? " · " + b.sensibel_anzahl +
-      " sensibel ausgeblendet" : "") + alter + " ";
+      " sensibel ausgeblendet" : "") + alter + ghAbruf + " ";
     var hinweis = (b.issue_stand || {}).hinweis || "";
     var quellen = (b.fehler || []).filter(function (f) { return !hinweis || !/^(issues|prs):/.test(f); });
     fehlerZeigen([hinweis, quellen.length ? "Quelle fehlt: " + quellen.join(", ") : ""].filter(Boolean).join(" · "), true);
@@ -3798,12 +4187,13 @@ def render_js() -> str:
     if (!token()) { anmeldungZeigen(true); return; }
     if (boardLaedt) return;
     boardLaedt = true;
+    var seit = Object.assign({}, folgeLauf);
     fetch("/api/board", { headers: { Authorization: "Bearer " + token() } })
       .then(function (r) {
         if (r.status === 401) { anmeldungZeigen(true); throw new Error("401"); }
         return r.json();
       })
-      .then(boardUebernehmen)
+      .then(function (b) { boardUebernehmen(folgeBewahren(b, board, seit)); })
       .catch(function (err) { ladenPlanen(0); fehlerZeigen("Laden fehlgeschlagen (" + err.message + ")", true); })
       .finally(function () { boardLaedt = false; });
   }
@@ -3882,37 +4272,133 @@ def render_js() -> str:
     }
     return s.state;
   }
-  // #431: Der Pull Request fragt „Darf ich landen?“ und wartet vor dem Schild. Die bestandene Prüfung öffnet es, erst der
-  // Merge setzt das Shuttle auf. Im Hangar schwebt immer nur eins, die übrigen warten davor in der Landereihe.
-  // #466: 0.95 lag noch klein am Fensterrahmen und sah nach draußen aus. Hier ist es groß und knapp über dem Platz.
+  // #431, #558: Der Pull Request wartet vor dem Schild. Erst frische bestandene Prüfung + Mergefreigabe öffnet es;
+  // #603: Wer einmal im Hangar ist, bleibt drin. Fällt die Freigabe dort weg, gleitet es auf einen Warteplatz und die Plakette
+  // nennt den Grund. Nur im Anflug kehrt es um. Ein veralteter oder ungelesener Stand ist nie ein Grund umzukehren.
   var IM_HANGAR = 0.98, DRINNEN = 0.96;
-  function pruefungBestanden(sh) {
-    return sh.zustand === "schild" && !!sh.pr && prStufe(sh.pr) === "bereit";
-  }
   // #435: Rechts landet immer nur eins. Wer am weitesten ist, bleibt dran; weitere gemergte warten vor dem Schild oder schwebend.
   function rampenSchiff(alle) {
     return alle.filter(function (sh) { return sh.zustand === "gelandet" && !kranFertig[flugKennung(sh)]; })
       .sort(function (a, b) { return b.fort - a.fort || (a.pr ? a.pr.nummer : 0) - (b.pr ? b.pr.nummer : 0); })[0] || null;
   }
-  function schwebt(sh) { return sh.zustand === "schild" && sh.fort >= FELD_EIN; }
-  function imHangar(sh) { return schwebt(sh) && sh.fort >= DRINNEN; }      // erst jetzt ist es auch im Bild drinnen
+  function schwebt(sh) { return sh.zustand === "schild" && sh.fort >= FELD_EIN && !sh.rueckkehr; }
+  function imHangar(sh) { return schwebt(sh) && sh.fort >= DRINNEN; }      // erst jetzt ist es auch mit gültiger Freigabe drinnen
+  function pruefungBestanden(sh) {
+    if (!sh || sh.zustand !== "schild" || !sh.pr || prStufe(sh.pr) !== "bereit") { return false; }
+    if (sh.pr.landung && sh.pr.landung.frei === false) { return false; }
+    if (standVeraltetFuerEinflug(sh)) { return false; }
+    if (sh.freigabeCommit && sh.pr.pr_commit !== sh.freigabeCommit) { return false; }
+    if (sh.warteAufAbruf && (typeof board === "undefined" || !board || sh.warteAufAbruf === board.github_abruf)) { return false; }
+    return true;
+  }
+  function standVeraltetFuerEinflug(sh) {
+    if (sh && sh.veraltet) { return true; }
+    if (typeof board !== "undefined" && board) {
+      if ((board.stand_alter_s || 0) > 60) { return true; }
+      if ("github_abruf" in board) {
+        var alter = Date.now() - Date.parse(board.github_abruf);
+        if (!Number.isFinite(alter) || alter > 90000 || alter < -5000 || !sh.pr.pr_commit) { return true; }
+      }
+      if ((board.fehler || []).some(function (f) { return /^prs:/.test(String(f)); })) { return true; }
+    }
+    return false;
+  }
+  function freigabeWeg(sh) {      // belegter Grund, nicht bloß fehlende Daten
+    if (pruefungBestanden(sh) || !sh.pr || standVeraltetFuerEinflug(sh)) { return false; }
+    return !(sh.pr.ci === "gruen" && (!sh.pr.merge || sh.pr.merge === "unbekannt") && !sh.pr.entwurf && !sh.pr.freigabe_fehlt &&
+             (!sh.freigabeCommit || sh.pr.pr_commit === sh.freigabeCommit));      // GitHub rechnet nach jedem Merge neu
+  }
+  function freigabeGrund(sh) {
+    if (!sh || !sh.pr) { return "Stand offen"; }
+    if (standVeraltetFuerEinflug(sh)) { return "Stand veraltet"; }
+    if (sh.freigabeCommit && sh.pr.pr_commit && sh.pr.pr_commit !== sh.freigabeCommit) { return "neuer Commit"; }
+    if (sh.ci === "rot" || sh.pr.ci === "rot") { return "Prüfung fehlgeschlagen"; }
+    if (sh.pr.merge === "konflikt") { return "Konflikt mit main"; }
+    if (sh.pr.merge === "nachziehen") { return "main ist weiter, neue Prüfung nötig"; }
+    if (sh.pr.entwurf || sh.pr.merge === "entwurf") { return "Entwurf"; }
+    if (sh.pr.freigabe_fehlt) { return "Freigabe fehlt"; }
+    if (sh.pr.ci === "laeuft") { return "Prüfung läuft erneut"; }
+    if (sh.pr.merge === "blockiert") { return "Pflichtprüfung fehlt"; }
+    if (sh.pr.landung && sh.pr.landung.frei === false) { return "Freigabe fehlt"; }
+    return "Prüfung läuft erneut";
+  }
+  // #546: Warteplätze links vom Landeplatz. Dorthin gleitet, wer lange auf den Merge wartet oder im Weg ist, weil ein anderes aufsetzt.
+  // `seite` ist die sichtbare Lage: 0 über dem Landeplatz, 1 und 2 auf den Warteplätzen. Nach dem Merge geht es zurück auf 0.
+  var WARTET_LANGE = 20000, WARTEPLAETZE = 2;
+  function warteplaetze(alle, jetzt) {
+    var rampe = rampenSchiff(alle), landet = !!rampe && rampe.fort >= FELD_EIN;
+    alle.forEach(function (sh) {
+      var o = sh.orbit;
+      if (!o) { return; }
+      if (!schwebt(sh)) { o.warteplatz = 0; }
+      if (!imHangar(sh)) { o.drinSeit = null; } else if (o.drinSeit == null) { o.drinSeit = jetzt; }
+      if (schwebt(sh) && !o.warteplatz && (landet || imHangar(sh) && (freigabeWeg(sh) || jetzt - o.drinSeit >= WARTET_LANGE))) {
+        for (var n = 1; n <= WARTEPLAETZE && !o.warteplatz; n++) {
+          if (!alle.some(function (x) { return x.orbit && x.orbit.warteplatz === n; })) { o.warteplatz = n; }
+        }
+      }
+      var ziel = o.warteplatz || 0, weg = ziel - (o.seite || 0), dt = Math.max(0, Math.min(50, jetzt - (o.seiteZeit || jetzt)));
+      o.seiteZeit = jetzt;
+      o.seite = startRuhe() || Math.abs(weg) < 0.004 ? ziel : (o.seite || 0) + weg * (1 - Math.exp(-dt / 700));
+    });
+  }
   function rampeRegeln(alle, jetzt) {
-    var belegt = alle.some(function (sh) { return schwebt(sh) || (sh.zustand === "gelandet" && sh.pr && !kranFertig[flugKennung(sh)]); });
+    // #558: Unmittelbar vor/während Einflug Freigabe gegen aktuellen PR, Commit und Standalter prüfen.
+    alle.forEach(function (sh) {
+      if (sh.zustand !== "schild" || !sh.pr) { sh.rueckkehr = false; sh.freigabeCommit = ""; sh.warteAufAbruf = ""; return; }
+      if (schwebt(sh)) {
+        if (sh.pr.pr_commit && sh.freigabeCommit && sh.pr.pr_commit !== sh.freigabeCommit && !standVeraltetFuerEinflug(sh)) {
+          sh.warteAufAbruf = typeof board !== "undefined" && board ? board.github_abruf : "";      // die grüne Prüfung gehört noch zum alten Commit
+          sh.freigabeCommit = sh.pr.pr_commit; sh.freigabeGrund = "neuer Commit, wird neu geprüft";
+        } else if (pruefungBestanden(sh)) {
+          sh.freigabeCommit = sh.pr.pr_commit || ""; sh.freigabeGrund = ""; sh.warteAufAbruf = "";
+        } else if (freigabeWeg(sh) && !(sh.freigabeGrund && sh.pr.ci !== "rot" && prStufe(sh.pr) !== "loesen")) {
+          sh.freigabeGrund = freigabeGrund(sh);
+        }
+      } else if (sh.freigabeCommit && !sh.rueckkehr && !freigabeWeg(sh)) {
+        // Anflug läuft weiter
+      } else if ((sh.fort >= FELD_EIN || sh.freigabeCommit) && !pruefungBestanden(sh)) {
+        if (!sh.rueckkehr) {
+          sh.rueckkehr = true;
+          sh.freigabeGrund = freigabeGrund(sh);
+          if (sh.freigabeGrund === "neuer Commit" && typeof board !== "undefined" && board) {
+            sh.warteAufAbruf = board.github_abruf;
+          }
+        }
+        sh.freigabeCommit = "";
+        if (sh.orbit) { sh.orbit.warteplatz = 0; sh.orbit.drinSeit = null; }
+      } else if (sh.rueckkehr && sh.fort <= sh.ziel + 0.0005 && sh.fort < FELD_EIN && !(sh.orbit && sh.orbit.kehre)) {
+        sh.rueckkehr = false;
+        if (!sh.warteAufAbruf) { sh.freigabeGrund = ""; }
+      }
+    });
+    warteplaetze(alle, jetzt);
+    var wartend = alle.filter(function (sh) { return schwebt(sh) && sh.orbit && sh.orbit.warteplatz; }).length;
+    var belegt = wartend >= WARTEPLAETZE || alle.some(function (sh) { return (schwebt(sh) && !(sh.orbit && sh.orbit.warteplatz)) || (sh.zustand === "gelandet" && sh.pr && !kranFertig[flugKennung(sh)]); });
     var dran = belegt ? null : alle.filter(function (sh) {
-      return pruefungBestanden(sh) && !(sh.orbit && (sh.orbit.wartePlatz || sh.orbit.kehre));
+      return (pruefungBestanden(sh) || sh.freigabeCommit && !freigabeWeg(sh)) && !schwebt(sh) && !sh.rueckkehr && !(sh.orbit && (sh.orbit.wartePlatz || sh.orbit.kehre));
     }).sort(function (a, b) {
       function platz(sh) { var l = landePlatz(sh.pr.nummer); return l ? l.platz : 999; }
       return platz(a) - platz(b) || a.pr.nummer - b.pr.nummer;
     })[0] || null;
+    if (dran) {
+      dran.warteAufAbruf = "";
+      dran.freigabeCommit = dran.pr.pr_commit || "";
+      dran.freigabeGrund = "";
+      dran.rueckkehr = false;
+    }
     alle.forEach(function (sh) {
       if (sh === dran || schwebt(sh)) { sh.ziel = IM_HANGAR; }
     });
-    // Vor dem Schild hat jeder seinen eigenen Platz. Wer weiter vorn ist, bleibt vorn; wird vorn frei, rückt der nächste nach.
+    // Vor dem Schild hat jeder seinen eigenen Platz. Wer zurückgerufen wurde, kehrt ruhig auf seinen Außenplatz zurück.
     alle.filter(function (sh) {
       return sh.zustand === "schild" && !!sh.pr && sh !== dran && !schwebt(sh) && sh.startZeit == null &&
         !(sh.orbit && (sh.orbit.wartePlatz || sh.orbit.kehre));
     }).sort(function (a, b) { return b.fort - a.fort || a.pr.nummer - b.pr.nummer; }).forEach(function (sh, i) {
       sh.ziel = Math.max(0.66, 0.86 - i * 0.04);
+      if (sh.rueckkehr && sh.fort > sh.ziel + 0.01 && typeof kehreNeu === "function" && !startRuhe() && sh.orbit && !sh.orbit.kehre) {
+        kehreNeu(sh.orbit, sh.fort, sh.ziel, 0, false);
+      }
     });
     alle.forEach(function (sh) {
       if (sh.state === "CRANE_EXIT" && jetzt - sh.stateSeit >= KRAN_DAUER && !kranFertig[flugKennung(sh)]) {
@@ -3937,6 +4423,7 @@ def render_js() -> str:
     var ziel = el("hangar-zahl");
     if (!ziel) { return; }
     var arbeit = shuttles.filter(function (s) { return s.taetig; }).length;
+    if (!shuttles.length) { ziel.textContent = "Hangar · " + leerSatz(board); return; }
     ziel.textContent = "Hangar · " + shuttles.length + " in Arbeit" +
       (shuttles.length > arbeit ? " · davon " + (shuttles.length - arbeit) + " ohne laufenden Chat" : "");
   }
@@ -4061,7 +4548,7 @@ def render_js() -> str:
       const w = a => s > 0 ? a : 1-a, z = s*DUESE_Z;
       fleck(rumpf, -0.36, -0.12, w(0.17), w(0.209), 0.005, glas);
       haut(gondel, nah ? 44 : 14, nah ? 44 : 20, gondelLack, "Gondel", z);
-      fleck(gondel, -0.72, 0.18, w(0.225), w(0.245), 0.004, plasma, "", z);
+      fleck(gondel, -0.72, 0.18, w(nah ? 0.225 : 0.205), w(nah ? 0.245 : 0.265), 0.004, plasma, "", z);      // #523: im Orbit breiter, sonst geht die Farbe unter
       scheibe(-0.986, DUESE_Y, z, 0, DUESE_R, dunkel, "Duese"); scheibe(-0.992, DUESE_Y, z, DUESE_R*0.1, DUESE_R*0.93, plasma, "Plasmaduese");
       ring(-0.986, DUESE_Y, z, DUESE_R*1.02, DUESE_R*0.13, stahl);
       for (const x of [-0.60, 0.06]) {      // zwei Träger je Gondel, waagerecht aus dem Unterboden
@@ -4075,7 +4562,17 @@ def render_js() -> str:
     // --- Nahansicht -------------------------------------------------------------------------------------------------
     const tuer = material(0xb9c1c8, 0.45, 0.42), warn = material(0xe0a02c, 0.2, 0.5), warm = material(0x20160c, 0.1, 0.6, { emissive: 0xffb35c, emissiveIntensity: 0.55 });
     const signalRot = material(0x3a0808, 0.1, 0.4, { emissive: 0xff2a1c, emissiveIntensity: 1.3 });
-    const signalGruen = material(0x062a12, 0.1, 0.4, { emissive: 0x20ff70, emissiveIntensity: 1.1 });
+    // #523: Positionslichter wie am Flugzeug: links rot, rechts grün. Das Grün geht ins Blaue, damit es niemand für die Farbe von Codex hält.
+    function positionslicht(s) {
+      const ton = s > 0 ? 0x00ffb0 : 0xff2412, x = 0.05, y = 0.075, z = s*0.485;
+      const stelle = (geo, mat, name, ab) => mesh(geo.rotateX(s*Math.PI/2), mat, name, x, y, z + s*ab);
+      stelle(new THREE.CylinderGeometry(0.029,0.035,0.012,28), stahl, "Lampenfassung", 0.004);
+      stelle(new THREE.CylinderGeometry(0.023,0.023,0.004,28), dunkel, "", 0.011);
+      stelle(new THREE.SphereGeometry(0.0095,14,10), new THREE.MeshBasicMaterial({ color:s > 0 ? 0xd8fff0 : 0xffe0d8, toneMapped:false }), "Lampenkern", 0.018);
+      stelle(new THREE.SphereGeometry(0.0225,24,12,0,Math.PI*2,0,Math.PI/2), material(ton, 0, 0.08, { emissive: ton, emissiveIntensity: 0.55, transparent: true, opacity: 0.62, depthWrite: false }),
+        s > 0 ? "Positionslicht rechts" : "Positionslicht links", 0.012);
+      if (zeichnen) { gruppe.add(lichtschein(THREE, ton, 0.17, 0.75, x, y, z + s*0.034)); }
+    }
     // Abgerundetes Rechteck in der Heckebene. platte zieht es nach hinten (-X) auf, Löcher sind echte Öffnungen.
     function rechteckForm(f, z, y, b, h, r) {
       const l = b/2, u = h/2;
@@ -4319,7 +4816,7 @@ def render_js() -> str:
     for (const s of [-1,1]) {
       const w = a => s > 0 ? a : 1-a, z = s*DUESE_Z;
       fleck(rumpf, 0.86, 0.91, w(0.17), w(0.215), 0.006, warm);
-      mesh(new THREE.SphereGeometry(0.016,14,10), s > 0 ? signalGruen : signalRot, "", 0.05, 0.06, s*0.492);
+      positionslicht(s);
       ring(-0.996, DUESE_Y, z, DUESE_R*0.68, DUESE_R*0.035, dunkel); ring(-0.996, DUESE_Y, z, DUESE_R*0.42, DUESE_R*0.035, dunkel);
       scheibe(-1.002, DUESE_Y, z, 0, DUESE_R*0.17, stahl);
       for (const q of [-1,1]) { box(-0.996, DUESE_Y, z, 0.010, DUESE_R*1.9, DUESE_R*0.05, dunkel).rotation.x = q*0.78; }
@@ -4748,13 +5245,22 @@ def render_js() -> str:
   }
   // Vom Ende der Umlaufbahn in einer Kurve herein, das letzte Stück geradeaus auf uns zu; der Abflug geht genauso weiter,
   // rechts an uns vorbei nach hinten. t: Anflug 0 bis 1, abfahrt: 0 bis 1.
-  function landeFlug(platz, anschluss, t, abfahrt) {
+  // #546: Ein Warteplatz liegt links und etwas tiefer im Hangar, damit Landeplatz und Startplatz frei bleiben.
+  function warteVersatz(b, dpr, park, seite) {
+    var links = hangarPlatz(b,dpr,false), raum = (park.x - links.x) / park.breite - 0.95;
+    WARTEPLAETZE = raum >= 1.3 ? 2 : 1;      // im Hochformat ist nur Platz für eins
+    var schritt = Math.max(0.6, Math.min(0.98, raum / WARTEPLAETZE));
+    return {x: schritt * park.breite * seite, tiefe: 1 + 0.25 * Math.min(1, seite)};
+  }
+  function landeFlug(platz, anschluss, t, abfahrt, warte) {
     var vorn = new THREE.Vector3(0,0,1), ziel = raumOrt(platz.x, platz.y, 1);
     if (abfahrt > 0) { return raumBild(platz, ziel.addScaledVector(vorn, 0.9 * abfahrt * abfahrt), vorn, 0); }
     var start = raumAnschluss(platz, anschluss);
     var bahn = new THREE.CubicBezierCurve3(start.ort, start.ort.clone().addScaledVector(anschluss.richtung, start.weit * 0.12),
                                            ziel.clone().addScaledVector(vorn, -2.2), ziel);
-    var u = 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 2.4), f = raumBild(platz, bahn.getPoint(u), bahn.getTangent(u), 1 - weich(t / 0.45));
+    var u = 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 2.4), ort = bahn.getPoint(u);
+    if (warte && warte.x > 0) { ort.add(raumOrt(platz.x - warte.x, platz.y, warte.tiefe)).sub(ziel); }
+    var f = raumBild(platz, ort, bahn.getTangent(u), 1 - weich(t / 0.45));
     f.lage = start.lage.slerp(f.lage, weich(t / 0.12));
     return f;
   }
@@ -4899,6 +5405,12 @@ def render_js() -> str:
       var anflug = !alt && n.zustand === "gelandet" && n.pr && landungOffen(n.pr);
       n.fort = alt ? alt.fort : anflug ? 0.3 : n.ziel;
       if (n.pr && n.zustand === "gelandet" && (alt ? alt.zustand !== "gelandet" : anflug)) { tickerZeigen("Landung: #" + n.pr.nummer + " " + n.pr.titel); }
+      if (alt && n.zustand === "schild" && alt.pr && n.pr && alt.pr.nummer === n.pr.nummer) {
+        n.freigabeCommit = alt.freigabeCommit;
+        n.warteAufAbruf = alt.warteAufAbruf;
+        n.freigabeGrund = alt.freigabeGrund;
+        n.rueckkehr = alt.rueckkehr;
+      }
       if (alt) { n.startZeit = alt.startZeit; }
       else if (!ersterBau && !bekannt.has(flug) && n.zustand !== "gelandet" && !startRuhe()) {
         n.startZeit = Math.max(performance.now() + KLAPPE_DAUER, startFrei);      // erst die Klappe zu
@@ -5458,12 +5970,16 @@ def render_js() -> str:
       github = s.fort < 0.999 ? "Gemergt · im Landeanflug" : s.worktreeVorhanden ? "✓ Gelandet · Worktree aufräumen" : "✓ Gelandet";
     } else if (s.pr) {
       var ciText = s.ci === "gruen" ? "CI grün" : s.ci === "rot" ? "CI rot" : s.ci === "laeuft" ? "CI läuft" : "ohne CI";
-      // #444: eine Aufgabe, eine Nummer. #431: Die Zeile sagt, was der Flug gerade bedeutet.
-      github = schwebt(s) && !imHangar(s) ? "Fliegt in den Hangar" :
-        schwebt(s) ? "Im Hangar · " + (s.ci === "rot" ? "Prüfung inzwischen rot" : s.ci !== "gruen" ? "wird noch einmal geprüft" :
-          s.pr.merge === "nachziehen" ? "main ist weiter, neue Prüfung nötig" : mergePhase(s.pr, aktiv)) :
+      // #444: eine Aufgabe, eine Nummer. #431, #558: Freigabe und tatsächlicher Zustand bleiben getrennt.
+      var widerrufen = s.rueckkehr || (!schwebt(s) && s.warteAufAbruf && board && s.warteAufAbruf === board.github_abruf);
+      github = widerrufen ? "Freigabe zurückgenommen · " + (s.freigabeGrund || freigabeGrund(s)) :
+        schwebt(s) && !imHangar(s) ? "Fliegt in den Hangar" :
+        schwebt(s) && !pruefungBestanden(s) ? "Im Hangar · " + (freigabeWeg(s) ? s.freigabeGrund || freigabeGrund(s) : "Stand wird aktualisiert") :
+        imHangar(s) ? "Im Hangar · " + mergePhase(s.pr, aktiv) :
         s.ci === "laeuft" ? "Darf ich landen? · Prüfung läuft" :
-        s.ci === "gruen" && s.pr.merge === "nachziehen" && !s.pr.entwurf ? "Darf ich landen? · Branch aktualisieren" : "Pull Request · " + ciText + " · " + mergePhase(s.pr, aktiv);
+        s.ci === "gruen" && s.pr.merge === "nachziehen" && !s.pr.entwurf ? "Darf ich landen? · Branch aktualisieren" :
+        standVeraltetFuerEinflug(s) ? "Vor dem Schild · Stand veraltet" :
+        "Pull Request · " + ciText + " · " + mergePhase(s.pr, aktiv);
     } else {
       github = s.vermisst ? "Arbeitsplatz frei · Merge wird geprüft" :
         s.eigene === 0 && s.ungesichert === 0 ? "Noch nichts geändert" : "";
@@ -5672,11 +6188,12 @@ def render_js() -> str:
   var hoverShuttle = null;
   // #494: Der erste Klick oder Tipp markiert nur und lässt die kleine Karte stehen, der zweite auf dasselbe Shuttle öffnet alles.
   var markiert = null, karteFuer = null;
+  var karteZu = false;      // #602: Wer das markierte Shuttle fliegen lässt, will es sehen. Erneutes Antippen zeigt die Karte wieder.
   function markiertesShuttle() {
     return markiert ? shuttles.filter(function (s) { return s.kennung === markiert && (imAktivenOrbit(s) || schwebt(s)); })[0] || null : null;
   }
   function kurzinfoAktualisieren() {
-    var box = el("kurzinfo"), s = hoverShuttle || markiertesShuttle();
+    var box = el("kurzinfo"), s = hoverShuttle || (karteZu ? null : markiertesShuttle());
     karteFuer = s;
     if (!s) { box.classList.add("hidden"); return; }
     leeren(box);
@@ -5686,6 +6203,14 @@ def render_js() -> str:
       [st.agent, st.chat, st.github, s.worktreeVorhanden && s.git].filter(Boolean).forEach(function (t) { knoten("div", t, box); });
     }
     kurzinfoZeilen(s, issueVon(s)).forEach(function (z) { knoten("div", z[1], box, z[0]); });
+    if (s.kennung === markiert && s.projekt) {      // #602: nur an der stehenden Karte, unter der Maus wandert sie mit
+      var hin = knoten("button", "Kanban + Chat", box); hin.type = "button";
+      hin.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        hoverShuttle = null; markiert = null; kurzinfoAktualisieren();
+        fokusZeigen(s.projekt, arbeitDetail(s).harness);
+      });
+    }
     knoten("div", s.kennung === markiert ? "Nochmal antippen öffnet alles" : "Antippen markiert", box, "leise");
     box.classList.remove("hidden");
     kurzinfoSetzen();
@@ -5699,7 +6224,21 @@ def render_js() -> str:
     box.style.left = Math.max(8, links) + "px";
     box.style.top = Math.max(8, Math.min(innerHeight - box.offsetHeight - 8, y - 18)) + "px";
   }
+  function ziehZeichnen(dpr) {      // #602: Linie zum Ziel, solange gezogen wird
+    var s = orbitZiehen, w = ziehWeg;
+    if (!s || !w || !w.weit || s.px == null) { return; }
+    var geht = !!orbitZielPunkt(w.x, w.y, s), x = w.x * dpr, y = w.y * dpr;
+    cx.save();
+    cx.strokeStyle = geht ? "#8fe3ff" : "#ff9c8f"; cx.lineWidth = 2 * dpr; cx.globalAlpha = 0.9;
+    cx.setLineDash([7 * dpr, 6 * dpr]);
+    cx.beginPath(); cx.moveTo(s.px, s.py); cx.lineTo(x, y); cx.stroke();
+    cx.setLineDash([]);
+    cx.beginPath(); cx.arc(x, y, 24 * dpr, 0, Math.PI * 2); cx.stroke();
+    cx.beginPath(); cx.arc(x, y, 4 * dpr, 0, Math.PI * 2); cx.stroke();
+    cx.restore();
+  }
   function markierungZeichnen(jetzt, dpr) {
+    ziehZeichnen(dpr);
     var s = markiertesShuttle();
     if (markiert && !s && !hoverShuttle && karteFuer) { kurzinfoAktualisieren(); }      // gelandet oder verschwunden
     if (!s || s.px == null) { return; }
@@ -5784,6 +6323,24 @@ def render_js() -> str:
     // Rechts wie links ist die Oberseite zu sehen; quer dazu liegt das Schiff waagerecht.
     return new THREE.Quaternion().setFromEuler(new THREE.Euler(1.05 * Math.cos(gier) + neigung, gier, nick, "YZX"));
   }
+  // Weicher Lichtschein, der immer zum Betrachter zeigt. Alle teilen sich ein gemaltes Bild.
+  function lichtschein(THREE, ton, weite, kraft, x, y, z) {
+    if (!lichtschein.bild && typeof document !== "undefined" && document.createElement) {
+      var c = document.createElement("canvas"), k = c.getContext("2d"), v = k.createRadialGradient(64,64,0,64,64,64);
+      c.width = c.height = 128;
+      [[0,1],[0.12,0.62],[0.3,0.26],[0.6,0.07],[1,0]].forEach(function (p) { v.addColorStop(p[0], "rgba(255,255,255," + p[1] + ")"); });
+      k.fillStyle = v; k.fillRect(0,0,128,128); lichtschein.bild = new THREE.CanvasTexture(c);
+    }
+    var schein = new THREE.Sprite(new THREE.SpriteMaterial({ map:lichtschein.bild || null, color:ton, opacity:kraft, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, toneMapped:false }));
+    schein.name = "Lichtschein"; schein.scale.setScalar(weite); schein.position.set(x, y, z);
+    return schein;
+  }
+  // #523: Licht im Orbit in satter Programmfarbe. Der helle Ton der Schilder wirkt an so kleinen Lichtern fast weiß.
+  function lichtTon(ton) {
+    var f = new THREE.Color(ton || "#8b97a8"), h = {};
+    if (ton) { f.getHSL(h); f.setHSL(h.h, 1, 0.5); }
+    return f;
+  }
   function szene3dTeil(s) {
     var teil = szene3d.teile[s.kennung];
     if (teil) { return teil; }
@@ -5804,13 +6361,21 @@ def render_js() -> str:
       strahl.position.set(-1.8,DUESE_Y,z);
       gruppe.add(strahl);
     });
+    // #523: Schein an Düse und Gondel, damit die Programmfarbe auch aus der Ferne zu erkennen ist.
+    var scheine = [];
+    [-DUESE_Z,DUESE_Z].forEach(function (z) {
+      [[-1.15,1.7,1],[-0.5,1.3,0.6],[0.15,1.0,0.4]].forEach(function (p) {
+        var schein = lichtschein(THREE, farbwert, p[1], p[2], p[0], DUESE_Y, z + Math.sign(z)*0.16);
+        gruppe.add(schein); scheine.push({mat:schein.material, kraft:p[2]});
+      });
+    });
     szene3d.szene.add(gruppe);
     var oberflaechen = new Set();
     modell.traverse(function(m) { if (m.material) { oberflaechen.add(m.material); } });
     var materialien = Array.from(oberflaechen, function(m) {
       return {mat:m, farbe:m.color.clone(), leuchten:m.emissiveIntensity};
     });
-    teil = { gruppe:gruppe, duese:duese, materialien:materialien, grau:false };
+    teil = { gruppe:gruppe, duese:duese, scheine:scheine, materialien:materialien, grau:false };
     szene3d.teile[s.kennung] = teil;
     return teil;
   }
@@ -5897,12 +6462,13 @@ def render_js() -> str:
       var bewegt = teil.zuletzt ? pBasis.clone().sub(teil.zuletzt) : null, tempo = bewegt ? bewegt.length() / dtZ : 0;
       teil.zuletzt = pBasis.clone();
       var tangente = kurve.getTangent(Math.max(0.001, Math.min(0.999, tOrbit))).normalize();
-      // Steigen und Sinken höchstens schräg (#368); in Ruhe gilt die Neigung der Bahn.
-      var ruhe = Math.asin(Math.max(-1, Math.min(1, tangente.y))) * Math.cos(lage.gier);
-      var steigen = tempo > 0.02 ? Math.max(-0.6, Math.min(0.6, Math.atan2(bewegt.y, Math.hypot(bewegt.x, bewegt.z)))) : ruhe;
-      var nickZiel = ruhe + (steigen - ruhe) * Math.min(1, tempo / 0.15);
+      // Steigen und Sinken höchstens schräg (#368); in Ruhe liegt das Shuttle waagerecht, auch weit außen (#602).
+      var fahrt = Math.min(1, tempo / 0.9);      // wird schon beim Bremsen waagerecht, nicht erst nach der Ankunft
+      teil.fahrt = teil.fahrt === undefined ? fahrt : teil.fahrt + (fahrt - teil.fahrt) * (1 - Math.exp(-dtZ * 5));
+      var steigen = tempo > 0.02 ? Math.max(-0.6, Math.min(0.6, Math.atan2(bewegt.y, Math.hypot(bewegt.x, bewegt.z)))) : 0;
+      var nickZiel = steigen * fahrt;
       teil.nick = teil.nick === undefined ? nickZiel : teil.nick + (nickZiel - teil.nick) * (1 - Math.exp(-dtZ * 5));
-      teil.gruppe.quaternion.copy(orbitLage(lage.gier + orbitKurs(tangente), teil.nick, orbitBanking(s)));
+      teil.gruppe.quaternion.copy(orbitLage(lage.gier + orbitKurs(tangente) * teil.fahrt, teil.nick, orbitBanking(s)));
       var pNow = pBasis.clone();
       if (!bewegungRuhig()) { pNow.y += Math.sin(jetzt / (imLimit ? 1300 : 900) + s.phase) * 0.008; }   // Grundschweben nur in der Hoehe
       teil.gruppe.position.copy(pNow);
@@ -5913,13 +6479,15 @@ def render_js() -> str:
           m.mat.color.copy(m.farbe);
           if (imLimit) { m.mat.color.setHSL(0,0,m.mat.color.getHSL({}).l * 0.6); }
           m.mat.emissiveIntensity = imLimit ? 0 : m.leuchten;
-          if (m.mat.name === "Licht" && !imLimit) { lichtSetzen(m.mat, ton); }
+          if (m.mat.name === "Licht" && !imLimit) { lichtSetzen(m.mat, ton && lichtTon(ton)); }
         });
       }
-      teil.duese.uniforms.ton.value.set(ton || "#8b97a8");
+      var licht = lichtTon(ton);
+      teil.duese.uniforms.ton.value.copy(licht);
       var schubZiel = !ton ? 0 : (hoverShuttle === s ? 1 : 0.9);           // ruhiger Antrieb ohne Flackern
       teil.schub = (imLimit || teil.schub === undefined) ? schubZiel : teil.schub + (schubZiel - teil.schub) * Math.min(1, dtZ * 5);
       teil.duese.uniforms.staerke.value = teil.schub;
+      teil.scheine.forEach(function (l) { l.mat.color.copy(licht); l.mat.opacity = l.kraft * teil.schub; });
       var ndc = pNow.clone().project(szene3d.kamera);
       s.px = fb.x + (ndc.x * 0.5 + 0.5) * fb.w;
       s.py = fb.y + (1 - (ndc.y * 0.5 + 0.5)) * fb.h;
@@ -6030,7 +6598,7 @@ def render_js() -> str:
   function inBewegung(sh, jetzt) {
     if (sh.startZeit != null || (orbitAnflugAktiv(sh.orbit) && !bewegungRuhig())) { return true; }
     if (sh.zustand === "gelandet") { return !kranFertig[flugKennung(sh)]; }
-    if (sh.pr && sh.ziel - sh.fort > 0.002) { return true; }      // #431: rückt gerade vor
+    if (sh.pr && Math.abs(sh.ziel - sh.fort) > 0.002) { return true; }      // #431, #558: rückt vor oder verlässt Platz
     return sh.state === "APPROACH_RIGHT" && jetzt - (sh.stateSeit || 0) < 8000;
   }
   var zeichenPause = 16;
@@ -6094,12 +6662,12 @@ def render_js() -> str:
           return;
         }
       }
-      // #423: Wer wartet, hält seinen Platz. Von allein geht es nur vorwärts, zurück nur auf einen Klick.
-      var ziel = sh.zustand === "gelandet" ? 1 : Math.max(sh.ziel, Math.min(sh.fort, IM_HANGAR));
+      // #423, #558: Vorwärts im Orbit; bei zurückgenommener Landefreigabe ruhig zurück vor das Schild.
+      var ziel = sh.zustand === "gelandet" ? 1 : Math.max(sh.ziel, sh.rueckkehr ? 0 : Math.min(sh.fort, IM_HANGAR));
       var vorher = sh.fort;
       if (sh.orbit && sh.orbit.kehre) { orbitSchritt(sh, dtS, leer); }      // auch vor der Landung erst zu Ende fliegen
       else if (sh.zustand === "gelandet") {
-        var bis = sh === rampe ? 1 : Math.max(sh.fort, 0.86);
+        var bis = sh === rampe && !(sh.orbit && sh.orbit.seite > 0.05) ? 1 : Math.max(sh.fort, 0.86);      // #546: erst zurück über den Platz, dann aufsetzen
         sh.fort = startRuhe() ? 1 : Math.min(bis, sh.fort + echtS * (sh.fort < FELD_EIN ? 0.1 : 0.055));
       } else if (orbitAnflugAktiv(sh.orbit)) {
         orbitSchritt(sh, dtS, leer);
@@ -6110,8 +6678,12 @@ def render_js() -> str:
           sh.fort += dtS * 0.18 * bewegungFaktor();
           if (sh.fort >= 2) { sh.fort = 0.01; }
         } else if (startRuhe() && sh.pr) { sh.fort = ziel; }
-        else if (!leer || sh.pr) {      // Vorrücken ist Fortschritt auf GitHub, das gilt auch im Limit
-          sh.fort += Math.min((ziel - sh.fort) * (1 - Math.exp(-echtS * 1.2)), echtS * 0.055);
+        else if (!leer || sh.pr) {      // Vorrücken und Rückkehr vor das Schild gelten auch im Limit
+          if (ziel < sh.fort) {
+            sh.fort += Math.max((ziel - sh.fort) * (1 - Math.exp(-echtS * 1.6)), -echtS * 0.08);
+          } else {
+            sh.fort += Math.min((ziel - sh.fort) * (1 - Math.exp(-echtS * 1.2)), echtS * 0.055);
+          }
           if (Math.abs(ziel - sh.fort) < 0.0005) { sh.fort = ziel; }
         }
         orbitSchritt(sh, dtS, leer);
@@ -6210,15 +6782,11 @@ def render_js() -> str:
       s.px = start.x + (park.x - start.x) * weich(t / 0.72) + breite * 2.5 * naehe;
       s.py = start.y + (park.y - start.y) * weich((t - 0.18) / 0.82) + breite * 0.14 * naehe;
       if (s.zustand === "schild" && !startRuhe()) { s.py += Math.sin(jetzt / 1100 + s.phase) * 2 * dpr; }      // schwebt über dem Platz
-      if (s.orbit) {      // Setzt gerade ein anderes auf, macht das schwebende daneben Platz
-        var rampe = rampenSchiff(shuttles), gast = !!rampe && rampe !== s && rampe.fort >= FELD_EIN;
-        s.orbit.beiseite = Math.max(0, Math.min(1, (s.orbit.beiseite || 0) + (gast ? 0.02 : -0.02)));
-        s.py -= breite * 0.42 * weich(s.orbit.beiseite);      // nach oben, seitlich läge es wieder vor dem Fenster (#466)
-      }
-      var flug = szene3d && hangarHolen() ? landeFlug(park, orbitAnschluss(b,s,FELD_EIN,dpr), t, abfahrt) : null, boden = park.boden, versatz = 0;
+      var warte = warteVersatz(b, dpr, park, (s.orbit && s.orbit.seite) || 0);
+      s.px -= warte.x; groesse /= warte.tiefe;
+      var flug = szene3d && hangarHolen() ? landeFlug(park, orbitAnschluss(b,s,FELD_EIN,dpr), t, abfahrt, warte) : null, boden = park.boden, versatz = 0;
       if (flug) {
         versatz = s.zustand === "schild" && !startRuhe() ? Math.sin(jetzt / 1100 + s.phase) * 2 * dpr : 0;
-        if (s.orbit) { versatz -= breite * 0.42 * weich(s.orbit.beiseite); }
         groesse = breite / flug.tiefe; boden = flug.boden;
         s.heckHoehe = groesse * 0.18; s.px = flug.x; s.py = flug.y + versatz;
       }
@@ -6246,12 +6814,57 @@ def render_js() -> str:
   }
 
   var orbitZiehen = null;      // #423: gegriffenes Shuttle; es fliegt erst nach dem Loslassen
-  window.addEventListener("mousedown", function (e) {
-    if (e.target && e.target.closest && e.target.closest("#konsole, #anmelden, #nachtrag")) { return; }
+  var ziehWeg = null;          // #602: { x0, y0, x, y, weit } in Bildschirmpunkten, für Finger und Maus
+  function hinfliegen(sh, x, y) {
+    var ziel = sh && orbitZielPunkt(x, y, sh);
+    if (!ziel) { return false; }
+    maus.bewegt = performance.now();
+    orbitZielSetzen(sh, ziel.fort, ziel.hoch, ziel.quer);
+    platzMerken(flugKennung(sh), sh.orbit);
+    if (sh.kennung !== "probe") { hervor = markiert = sh.kennung; }
+    karteZu = true; hoverShuttle = null; kurzinfoAktualisieren();      // freie Sicht auf den Flug
+    if (!el("detailkarte").classList.contains("steuerung")) { detailZeigen(null); }
+    return true;
+  }
+  function ziehStart(x, y) {
     var dpr = pixelDichte();
-    orbitZiehen = shuttles.filter(function (sh) { return shuttleGetroffen(sh, e.clientX * dpr, e.clientY * dpr, dpr); })[0] || null;
+    orbitZiehen = shuttles.filter(function (sh) { return imAktivenOrbit(sh) && shuttleGetroffen(sh, x * dpr, y * dpr, dpr); })[0] || null;
+    ziehWeg = orbitZiehen ? { x0: x, y0: y, x: x, y: y, weit: false } : null;
+  }
+  function ziehBewegen(x, y) {
+    if (!ziehWeg) { return; }
+    ziehWeg.x = x; ziehWeg.y = y; maus.bewegt = performance.now();
+    if (!ziehWeg.weit && Math.hypot(x - ziehWeg.x0, y - ziehWeg.y0) > 12) {
+      ziehWeg.weit = true; karteZu = true; hoverShuttle = null; kurzinfoAktualisieren();
+    }
+  }
+  // Ein Wisch erzeugt im Browser keinen Klick. Ein kurzes Tippen läuft weiter über den Klick.
+  window.addEventListener("touchstart", function (e) {
+    orbitZiehen = null; ziehWeg = null;
+    if (e.touches.length !== 1 || (e.target && e.target.closest && e.target.closest("#konsole, #anmelden, #nachtrag, #kurzinfo"))) { return; }
+    ziehStart(e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive: true });
+  window.addEventListener("touchmove", function (e) {
+    if (!ziehWeg) { return; }
+    if (e.touches.length !== 1) { orbitZiehen = null; ziehWeg = null; return; }
+    if (e.cancelable) { e.preventDefault(); }      // sonst rollt die Seite unter dem Finger
+    ziehBewegen(e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive: false });
+  window.addEventListener("touchend", function (e) {
+    var sh = orbitZiehen, weg = ziehWeg; orbitZiehen = null; ziehWeg = null;
+    if (!sh || !weg || !weg.weit) { return; }
+    if (e.cancelable) { e.preventDefault(); }
+    hinfliegen(sh, weg.x, weg.y); dockZeigen();
+  }, { passive: false });
+  window.addEventListener("touchcancel", function () { orbitZiehen = null; ziehWeg = null; });
+  window.addEventListener("mousedown", function (e) {
+    if (e.target && e.target.closest && e.target.closest("#konsole, #anmelden, #nachtrag, #kurzinfo")) { return; }
+    ziehStart(e.clientX, e.clientY);
   });
   window.addEventListener("mousemove", function (e) {
+    if (ziehWeg && e.buttons === 0) { orbitZiehen = null; ziehWeg = null; }      // außerhalb des Fensters losgelassen
+    if (ziehWeg) { ziehBewegen(e.clientX, e.clientY); if (ziehWeg.weit) { return; } }
+    if (e.target && e.target.closest && e.target.closest("#kurzinfo")) { return; }      // #602: nicht unter dem Finger neu bauen
     var dpr = pixelDichte();
     maus.x = e.clientX * dpr; maus.y = e.clientY * dpr; maus.cx = e.clientX; maus.cy = e.clientY;
     maus.bewegt = performance.now();
@@ -6275,17 +6888,13 @@ def render_js() -> str:
     if (e.target && e.target.closest && e.target.closest("#konsole, #anmelden, #nachtrag")) { return; }
     var dpr = pixelDichte(), x = e.clientX * dpr, y = e.clientY * dpr, treffer = null;
     shuttles.forEach(function (sh) { if (shuttleGetroffen(sh, x, y, dpr)) { treffer = sh; } });
-    var gegriffen = orbitZiehen; orbitZiehen = null;
+    var gegriffen = orbitZiehen, gezogen = !!ziehWeg && ziehWeg.weit; orbitZiehen = null; ziehWeg = null;
+    if (gezogen && gegriffen) { hinfliegen(gegriffen, e.clientX, e.clientY); dockZeigen(); return; }      // auch über einem anderen Shuttle
     if (!treffer) {
-      var zielSh = gegriffen || orbitZielAuswahl(), zielP = zielSh && orbitZielPunkt(e.clientX, e.clientY, zielSh);
-      if (zielP) {
-        maus.bewegt = performance.now();
-        orbitZielSetzen(zielSh, zielP.fort, zielP.hoch, zielP.quer);
-        platzMerken(flugKennung(zielSh), zielSh.orbit);
-        return;
-      }
+      if (hinfliegen(gegriffen || orbitZielAuswahl(), e.clientX, e.clientY)) { return; }
     }
-    var zweiter = !!treffer && markiert === treffer.kennung;
+    var zweiter = !!treffer && markiert === treffer.kennung && !karteZu;
+    karteZu = false;
     hervor = markiert = treffer ? treffer.kennung : null;
     dockZeigen();
     if (!zweiter) { kurzinfoAktualisieren(); return; }
@@ -6395,21 +7004,28 @@ def render_js() -> str:
     if (log) { logLaden(); }
   }
   var gesehen = {};
-  var hinweiseLaeuft = false;
+  var hinweiseLaeuft = false, hinweiseBekannt = false;
   function hinweiseLaden() {
     if (!token() || hinweiseLaeuft) { return; }   // #357: gestapelte Abfragen hielten Orbis Fragen auf
     hinweiseLaeuft = true;
     fetch("/api/orbi/hinweise", { headers: { Authorization: "Bearer " + token() } })
       .then(function (r) { return r.ok ? r.json() : { hinweise: [] }; })
       .then(function (d) {
+        var neue = [];
         (d.hinweise || []).slice().reverse().forEach(function (h) {
           if (gesehen[h.kennung]) { return; }
           gesehen[h.kennung] = true;
+          neue.push(h.text);
           var b = blase(h.text, "orbi hinweis", "Hinweis · " + h.art);
           if (h.link) {
             var a = knoten("a", "auf GitHub öffnen", b); a.href = h.link; a.target = "_blank"; a.rel = "noopener";
           }
         });
+        if (hinweiseBekannt) {      // beim Laden der Seite Altes nicht vorlesen
+          neue.slice(-3).forEach(function (t) { vorlesen(t); });
+          if (neue.length > 3) { vorlesen("Dazu " + (neue.length - 3) + " weitere Meldungen."); }
+        }
+        hinweiseBekannt = true;
       })
       .catch(function () {})
       .then(function () { hinweiseLaeuft = false; });
@@ -6445,6 +7061,7 @@ def render_js() -> str:
         el("orbi-liste").removeChild(warte);
         if (!x.ok) { blase("Fehler: " + (x.d.fehler || "unbekannt"), "orbi"); return; }
         var antwort = blase(x.d.antwort || "(keine Antwort)", "orbi", wegInfo(x.d));
+        vorlesen(x.d.antwort, true);
         quellenZeigen(antwort, x.d.quellen);
         orbiZeigen(x.d.zeigen, true);
         if (x.d.wartet) { bestaetigen(antwort, x.d.intent === "bedienen" ? "machen" : x.d.zeigen && "speichern", x.d.vorschlag); }      // #428: erst die Vorschau, dann ein Klick
@@ -6567,6 +7184,101 @@ def render_js() -> str:
       .catch(function (err) { blase("Anruf: " + err.message, "orbi hinweis"); });
   });
 
+  // --- Vorlesen (#525): mit der Stimme des Geräts, ohne Internet und ohne Kosten ---------------------
+  var vorlesenAn = false;
+  try { vorlesenAn = localStorage.getItem("orbitdesk-vorlesen") === "1"; } catch (e) {}
+  function sprechbar(text) {
+    return String(text || "").replace(/https?:\/\/\S+/g, "").replace(/#(\d+)/g, "Nummer $1")
+      .replace(/[*_`>|]|[\u2190-\u2BFF\uFE0F]|[\uD83C-\uD83E][\uDC00-\uDFFF]/g, " ").replace(/\s*\n+\s*/g, ". ").replace(/([.!?:])\s*\./g, "$1").replace(/\s+/g, " ").trim();
+  }
+  function vorlesen(text, statt) {      // satzweise, sonst brechen manche Browser lange Texte ab
+    if (!vorlesenAn || anrufAktiv || diktat || !window.speechSynthesis) { return; }
+    if (statt) { speechSynthesis.cancel(); }
+    var rein = sprechbar(text), saetze = rein.slice(0, 900).match(/[^.!?]+[.!?]*/g) || [];
+    if (rein.length > 900) { if (saetze.length > 1) { saetze.pop(); } saetze.push("Den Rest liest du auf dem Bildschirm."); }
+    var stimme = speechSynthesis.getVoices().filter(function (v) { return /^de/i.test(v.lang); }).sort(function (a, b) { return b.localService - a.localService; })[0];
+    saetze.forEach(function (satz) {
+      var s = new SpeechSynthesisUtterance(satz.trim());
+      s.lang = "de-DE";
+      if (stimme) { s.voice = stimme; }
+      speechSynthesis.speak(s);
+    });
+  }
+  function vorlesenZeigen() {
+    var k = el("vorlesen");
+    k.classList.toggle("hidden", !window.speechSynthesis);
+    k.classList.toggle("an", vorlesenAn);
+    k.setAttribute("aria-pressed", String(vorlesenAn));
+    k.textContent = vorlesenAn ? "🔊 Vorlesen an" : "🔈 Vorlesen";
+  }
+  el("vorlesen").addEventListener("click", function () {
+    vorlesenAn = !vorlesenAn;
+    try { localStorage.setItem("orbitdesk-vorlesen", vorlesenAn ? "1" : "0"); } catch (e) {}
+    vorlesenZeigen();
+    if (vorlesenAn) { fragen("Was machen alle Projekte?"); } else { speechSynthesis.cancel(); }      // zuerst, was gerade ansteht
+  });
+  vorlesenZeigen();
+  if (!/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) { el("anruf").classList.add("hidden"); }      // der Anruf nutzt das Mikrofon des PCs
+
+  // --- Sprechen statt tippen (#525): aufnehmen, in Text umwandeln, prüfen. Gesendet wird nur von Hand. ---
+  var diktat = null, DIKTAT_S = 60;
+  function diktatKnopf(text, an) { el("diktat").textContent = text; el("diktat").classList.toggle("an", !!an); }
+  function diktatMelden(text) { blase("🎙 " + text, "orbi hinweis"); }
+  async function diktatStarten() {
+    if (!navigator.mediaDevices || !window.MediaRecorder) { diktatMelden("Das Mikrofon gibt der Browser nur über die gesicherte Adresse frei."); return; }
+    var lauf = diktat = { teile: [], abbruch: false };
+    if (window.speechSynthesis) { speechSynthesis.cancel(); }
+    diktatKnopf("…");
+    try { lauf.strom = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }); }
+    catch (e) {
+      diktat = null; diktatKnopf("🎙");
+      diktatMelden(e.name === "NotAllowedError" ? "Das Mikrofon ist gesperrt. Erlaube es neben der Adresse im Browser." : "Kein Mikrofon gefunden.");
+      return;
+    }
+    lauf.geraet = new MediaRecorder(lauf.strom);
+    lauf.geraet.ondataavailable = function (e) { if (e.data.size) { lauf.teile.push(e.data); } };
+    lauf.geraet.onstop = function () { diktatFertig(lauf); };
+    lauf.start = Date.now();
+    lauf.geraet.start();
+    diktatKnopf("⏹ 0", true);
+    lauf.takt = setInterval(function () {
+      var s = Math.floor((Date.now() - lauf.start) / 1000);
+      diktatKnopf("⏹ " + s, true);
+      if (s >= DIKTAT_S) { diktatStoppen(); }
+    }, 250);
+  }
+  function diktatStoppen() {
+    if (!diktat || !diktat.geraet || diktat.geraet.state === "inactive") { return; }
+    clearInterval(diktat.takt);
+    diktat.geraet.stop();
+    diktat.strom.getTracks().forEach(function (t) { t.stop(); });
+  }
+  async function alsWav(blob) {      // 16 kHz, ein Kanal, 16 Bit: klein genug und überall lesbar
+    var raum = new (window.AudioContext || window.webkitAudioContext)(), ton;
+    try { ton = await raum.decodeAudioData(await blob.arrayBuffer()); } finally { raum.close(); }
+    var um = new OfflineAudioContext(1, Math.max(1, Math.ceil(Math.min(ton.duration, DIKTAT_S) * 16000)), 16000), q = um.createBufferSource();
+    q.buffer = ton; q.connect(um.destination); q.start();
+    var werte = (await um.startRendering()).getChannelData(0), d = new DataView(new ArrayBuffer(44 + werte.length * 2));
+    function wort(ort, t) { for (var i = 0; i < t.length; i++) { d.setUint8(ort + i, t.charCodeAt(i)); } }
+    wort(0, "RIFF"); d.setUint32(4, 36 + werte.length * 2, true); wort(8, "WAVEfmt "); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true);
+    d.setUint32(24, 16000, true); d.setUint32(28, 32000, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); wort(36, "data"); d.setUint32(40, werte.length * 2, true);
+    for (var i = 0; i < werte.length; i++) { d.setInt16(44 + i * 2, Math.max(-1, Math.min(1, werte[i])) * 32767, true); }
+    return d.buffer;
+  }
+  async function diktatFertig(lauf) {
+    diktatKnopf("…");
+    try {
+      var wav = await alsWav(new Blob(lauf.teile, { type: lauf.geraet.mimeType }));
+      lauf.teile = [];
+      var r = await fetch("/api/orbi/diktat", { method: "POST", body: wav, headers: { Authorization: "Bearer " + token(), "Content-Type": "audio/wav" } });
+      var d = await r.json(), feld = el("orbi-text");
+      if (!r.ok) { diktatMelden(d.fehler || "Die Umwandlung hat nicht geklappt."); }
+      else { feld.value = (feld.value.trim() + " " + d.text).trim().slice(0, 2000); feld.focus(); }
+    } catch (e) { diktatMelden("Die Aufnahme ließ sich nicht umwandeln."); }
+    diktat = null; diktatKnopf("🎙");
+  }
+  el("diktat").addEventListener("click", function () { if (!diktat) { diktatStarten(); } else { diktatStoppen(); } });
+
   // Auto-Reload nach Server-Neustart (#179): prüft start_id über /api/version, unterbricht nie laufenden Anruf
   var serverStartId = "";
   function versionPruefen() {
@@ -6576,7 +7288,7 @@ def render_js() -> str:
       .then(function (d) {
         if (!d || !d.start_id) { return; }
         if (!serverStartId) { serverStartId = d.start_id; return; }
-        if (d.start_id !== serverStartId && !anrufAktiv) { location.reload(); }
+        if (d.start_id !== serverStartId && !anrufAktiv && !diktat) { location.reload(); }
       })
       .catch(function () {});
   }

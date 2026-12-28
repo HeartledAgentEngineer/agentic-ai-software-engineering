@@ -163,3 +163,39 @@ def test_oberflaeche_ziehen_einklappen_tastatur_und_ueberblick():
     assert "if (ziehen) { return; }" in dock[:200]                 # die Liste springt nicht unter der Maus weg
     for teil in ('"aria-expanded"', "ev.altKey", "projektRang(a.p) - projektRang(b.p)", '"Projekte gleichzeitig"', '" von höchstens "'):
         assert teil in js, teil
+
+
+def test_alter_oder_unvollstaendiger_stand_klappt_nichts_um():
+    """#528: Der letzte Klick gilt, bis der Server ihn bestätigt hat."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node fehlt")
+    js = leitwarte_ui.render_js()
+    code = "var board = { projektfolge: { zu: [] } }, warten = [], meldung = '';" + """
+function token() { return ""; } function dockZeigen() {} function fehlerZeigen(t) { meldung = t; }
+function fetch() { return new Promise(function (gut) { warten.push(function (ok, x) { gut({ ok: ok, json: function () { return Promise.resolve(x); } }); }); }); }
+function ruhe() { return new Promise(function (r) { setTimeout(r, 5); }); }
+""" + js[js.index("  var folgeLauf ="):js.index("  function anStelle(")] + """
+function holen(seit, b) { board = folgeBewahren(b, board, seit); return JSON.stringify(board.projektfolge.zu); }
+function klick(zu) { var vorher = board.projektfolge; board.projektfolge = { zu: zu }; folgeSenden("/x", {}, "projektfolge", vorher); }
+(async function () {
+  var aus = [], seit = Object.assign({}, folgeLauf);
+  klick(["a"]);
+  aus.push(holen(seit, { projektfolge: { zu: [] } }));                        // vor dem Klick abgerufen
+  aus.push(holen(Object.assign({}, folgeLauf), { projektfolge: { zu: [] } }));   // Speichern läuft noch
+  warten.shift()(true, { projektfolge: { zu: ["a"] } }); await ruhe();
+  aus.push(holen(seit, { projektfolge: { zu: [] } }));                        // alter Stand kommt erst nach der Bestätigung
+  aus.push(holen(Object.assign({}, folgeLauf), {}));                          // Einstellung fehlt in der Antwort
+  aus.push(holen(Object.assign({}, folgeLauf), { projektfolge: { zu: ["b"] } }));   // anderes Gerät hat geändert
+  klick(["a", "b"]); klick(["a"]);
+  warten.shift()(true, { projektfolge: { zu: ["a", "b"] } }); await ruhe();
+  aus.push(JSON.stringify(board.projektfolge.zu));                            // überholte Antwort
+  warten.shift()(true, { projektfolge: { zu: ["a"] } }); await ruhe();
+  klick([]); warten.shift()(false, { fehler: "gesperrt" }); await ruhe();
+  aus.push(JSON.stringify(board.projektfolge.zu), meldung);                   // Fehler stellt zurück
+  console.log(JSON.stringify(aus));
+})();"""
+    r = subprocess.run([node, "-"], input=code, capture_output=True, encoding="utf-8", timeout=20)
+    assert r.returncode == 0, r.stderr[-500:]
+    assert json.loads(r.stdout) == ['["a"]', '["a"]', '["a"]', '["a"]', '["b"]', '["a"]', '["a"]', "gesperrt"]
+    assert "boardUebernehmen(folgeBewahren(b, board, seit))" in js

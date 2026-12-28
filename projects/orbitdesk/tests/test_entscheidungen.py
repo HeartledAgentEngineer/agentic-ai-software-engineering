@@ -159,7 +159,7 @@ def test_sensible_themen_sperre_fail_closed(daten_ordner: Path, monkeypatch: pyt
     with pytest.raises(entscheidungen.EntscheidungFehler, match="sensibel"):
         _standard_karte(thema="personal-ai-agent", absender_werkzeug="hermes")
 
-    monkeypatch.setattr("orbitdesk.anzeige.sensible_themen_lesen", lambda: ("bewerbung",))
+    monkeypatch.setattr("orbitdesk.anzeige.sensible_themen_lesen", lambda: ("bewerbung", "personal-ai-agent"))
     with pytest.raises(entscheidungen.EntscheidungFehler, match="sensibel"):
         _standard_karte(thema="bewerbung", absender_werkzeug="hermes")
 

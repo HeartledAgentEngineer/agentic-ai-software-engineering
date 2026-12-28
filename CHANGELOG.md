@@ -11,6 +11,8 @@ Published states are listed under [Releases](https://github.com/HeartledAgentEng
 - Corrected texts that claimed too much or were out of date: the frontend of the personal AI agent cannot be started from this excerpt, OrbitView was a plan, and `SECURITY.md` no longer speaks of a private preview (#51).
 - Added how the documentation itself is written (#51) and what ties a review to the exact files (#24).
 - Fixed a dead link in the OrbitDesk changelog; it now points to the page in the Lab.
+- OrbitDesk 0.11.52: working through a task queue per project (off by default), Orbi keeps stopped chats going within fixed limits, chats and goals continue after a usage limit, spoken messages, all projects and chats searchable. New recording and a section on how far the automation goes.
+- Corrected the rollout guide: the Lab's release build has run for OrbitDesk (36 draft releases, none published).
 
 ## [v1.0.0] - 2026-12-28
 

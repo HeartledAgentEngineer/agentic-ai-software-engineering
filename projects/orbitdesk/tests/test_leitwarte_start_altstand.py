@@ -54,7 +54,7 @@ def test_belegt_oder_nicht_pruefbar_bleibt_gesperrt(sperre):
 @pytest.mark.parametrize("harness", ["auto", "codex"])
 def test_auftrag_beginnt_mit_der_bestandspruefung(harness):
     text = starten(board(), harness)[1][0]
-    assert text.index("Prüfe zuerst") < text.index("Prüfbefehl grün")
+    assert text.index("starte sofort den Branch") < text.index("Prüfe dann den Bestand") < text.index("Prüfbefehl grün")
     for teil in ("noch offen", "schon erledigt", "Restarbeit", "neues Issue"):
         assert teil in text
 
@@ -70,5 +70,5 @@ def test_frisch_gelesene_arbeitsbaeume_heben_nur_diesen_fehler_auf(monkeypatch):
 
 def test_karte_zeigt_den_hinweis_ueber_dem_startknopf():
     js = leitwarte_ui.render_js()
-    assert "if (!platz && !vorgemerkt && status.hinweis) { knoten(\"div\", status.hinweis, k, \"starthinweis\"); }" in js
+    assert "if (frei.s.hinweis) { knoten(\"div\", frei.s.hinweis, k, \"starthinweis\"); }" in js
     assert ".starthinweis" in leitwarte_ui.render_html()

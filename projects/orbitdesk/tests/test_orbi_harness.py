@@ -137,6 +137,10 @@ def test_aufrufe_ohne_schluessel_werkzeuge_und_schreibrechte(programme):
     claude = orbi_harness.befehl("claude", "m")
     assert claude[claude.index("--tools") + 1] == "" and claude[claude.index("--setting-sources") + 1] == ""
     assert "--no-session-persistence" in claude and "--strict-mcp-config" in claude
+    codex = orbi_harness.befehl("codex", "m")      # #522: ohne Hooks, Plugins, Kommandozeile und Websuche
+    assert codex[1] == "app-server" and "web_search=disabled" in codex
+    assert {f"features.{n}=false" for n in ("hooks", "plugins", "shell_tool", "unified_exec")} <= set(codex)
+    assert codex[2::2] == ["-c"] * (len(orbi_harness.CODEX_AUS) + 1)
     agy = orbi_harness.befehl("agy", "m")
     assert "--sandbox" in agy and agy[agy.index("--mode") + 1] == "plan"
     assert not any("skip-permissions" in t for t in claude + agy)

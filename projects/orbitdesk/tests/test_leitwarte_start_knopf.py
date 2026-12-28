@@ -6,9 +6,10 @@ def _js():
     return leitwarte_ui.render_js()
 
 
-def test_startleiste_nur_an_freigegebenen_karten():
+def test_ein_start_je_projekt_und_nur_wenn_der_server_es_erlaubt():
     js = _js()
-    assert "if (!platz && !vorgemerkt && status.startklar) { startLeiste(k, e.i.nummer); }" in js
+    assert js.count("startLeiste(k, ") == 2 and "startLeiste(k, frei.i.nummer, p);" in js      # Definition und genau ein Aufruf
+    assert "filter(function (x) { return x.s.startklar; })[0]" in js
     assert "projektDialog(e.i.nummer" in js
 
 

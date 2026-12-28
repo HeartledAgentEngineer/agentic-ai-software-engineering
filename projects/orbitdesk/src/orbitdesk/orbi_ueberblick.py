@@ -9,17 +9,25 @@ import re
 from datetime import datetime
 from typing import Any, NamedTuple
 
-from . import chat_inspektor, orbi_aufgabe
+from . import chat_inspektor, klartext, leitwarte_technik as lt, orbi_aufgabe
 from .orbi_status import _AKTION, _PROGRAMME
 
 HOECHSTENS = 6
 _FUELL = r"(?:\s+(?:denn|eigentlich|gerade|grad|jetzt|da|so|alles|aktuell|momentan))*"
 _ALLE = re.compile(
-    rf"was (?:machen|tun){_FUELL} (?:alle|die (?:chats|projekte|agenten|shuttles|programme)){_FUELL}"
+    rf"was (?:machen|tun){_FUELL} (?:alle(?: (?:chats|projekte|agenten|shuttles|programme))?|die (?:chats|projekte|agenten|shuttles|programme)){_FUELL}"
     rf"|was läuft{_FUELL}|was geht{_FUELL}(?: ab)?|(?:gib mir |zeig mir )?(?:mal )?(?:einen |nen |den )?(?:gesamt)?überblick")
 _PROJEKT = re.compile(
     rf"(?:was (?:macht|passiert|läuft)|woran arbeitet|wie weit ist|wie läuft|status von){_FUELL}(?: (?:bei|in|mit))?"
-    rf"(?: (?:der|dem) chat)?(?: (?:von|vom|bei|zu|für))?(?: (?:das|dem|im))?(?: projekt)? (?P<name>.+?){_FUELL}")
+    rf"(?: (?:der|dem) chat)?(?: (?:von|vom|bei|zu|für))?(?: (?:das|dem|im|der|die|mein))?(?: projekt)? (?P<name>.+?){_FUELL}")
+_NR = r"(?:(?:issue|aufgabe|ticket|nummer) (?:nummer )?#?|#)(?P<{}>\d{{1,6}})"
+_ISSUE = re.compile(      # #520: eine Aufgabe nach ihrer Nummer
+    rf"worum geht(?: es|s| s){_FUELL}(?: (?:bei|in|mit))?(?: (?:dem|der))? (?:{_NR.format('a')}|(?P<b>\d{{1,6}})){_FUELL}"
+    rf"|(?:was (?:ist|steht|macht|passiert)|wie (?:weit ist|steht es|läuft)|erkläre?(?: mir)?){_FUELL}(?: (?:bei|mit|in|um))?(?: (?:dem|der|das|die))? {_NR.format('c')}{_FUELL}")
+_NOCH = r"(?:\s+(?:denn|gerade|grad|jetzt|da|so|alles|aktuell|noch))*"
+_OFFEN = re.compile(
+    rf"(?:was (?:ist|steht|kommt)|welche (?:issues?|aufgaben) (?:sind|gibt es|hat|stehen)){_NOCH}(?: (?:bei|beim|in|im|für))?(?: (?:dem |das )?projekt)?"
+    rf" (?P<name>.+?){_NOCH}(?: (?:offen|an|dran|als nächstes))?")
 _FRAGEWORT = r"(?:wer|was|welche[rs]?|wie|wann|warum|wieso|weshalb|darf|kann|ist|steht|wartet)\b"
 _LANDUNG = re.compile(rf"{_FRAGEWORT}.*\b(?:landereihe|landen|landet|landung|pull requests?|prs?)\b.*")
 _GELANDET = re.compile(
@@ -55,16 +63,48 @@ def projekte(board: dict[str, Any]) -> list[str]:
     return sorted(n for n in namen if n and not chat_inspektor.ist_sensibles_thema(n))
 
 
+def lesbare(board: dict[str, Any]) -> list[str]:
+    """Projekte, zu denen Orbi Auskunft gibt (#520): alle bekannten, auch ohne Arbeitsordner. Steuern darf Orbi nur `projekte`."""
+    namen = {str(p.get("projekt") or "") for p in board.get("gelandet") or []} | set(_verzeichnis())
+    namen = {n for n in namen if n and n != "main" and not chat_inspektor.ist_sensibles_thema(n)}
+    technik = {str(e.get("projekt") or "") for liste in ("worktrees", "prs", "gelandet") for e in (board.get("technik") or {}).get(liste) or []}
+    technik |= set((board.get("issue_stand") or {}).get("projekte") or {})
+    return sorted({*projekte(board), *namen, *(lt.bindung.projekt(n) for n in technik if lt.erlaubt(n))})
+
+
+def _verzeichnis() -> list[str]:
+    """Projektnamen aus der Zuordnungsdatei der Git-Hooks. Fehlt sie, kennt Orbi nur, was im Board steht."""
+    from .leitwarte_daten import repo_wurzel
+    try:
+        zeilen = (repo_wurzel() / ".githooks" / "branch-projekte.txt").read_text(encoding="utf-8").splitlines()
+    except (OSError, ValueError):
+        return []
+    return [z.split()[0].split("|")[0] for z in zeilen if re.match(r"[a-z]", z)]
+
+
+def mit_technik(board: dict[str, Any]) -> dict[str, Any]:
+    """Für Auskünfte ohne Modell: der freigegebene technische Stand des Personal AI Agent, als solcher markiert."""
+    t = board.get("technik") or {}
+    if not t:
+        return board
+    neu = {f: [*(board.get(f) or []), *(dict(e, technik=True, projekt=lt.bindung.projekt(e.get("projekt"))) for e in t.get(f) or [])] for f in ("worktrees", "prs", "gelandet")}
+    return dict(board, **neu, belegungen={**(board.get("belegungen") or {}), **(t.get("belegungen") or {})})
+
+
 def frage(text: str, board_projekte: list[str]) -> tuple[str, Any] | None:
     """Welche Übersicht gemeint ist, oder None. Nur ganze Fragen, nie Befehle und nie geratene Projektnamen."""
     text = _norm(text)
     if _ALLE.fullmatch(text):
         return "alle", None
-    treffer = _PROJEKT.fullmatch(text)
-    if treffer:
-        ziel = [p for p in board_projekte if _schluessel(p) == _schluessel(treffer["name"])]
-        if len(ziel) == 1:
-            return "projekt", ziel[0]
+    if treffer := _ISSUE.fullmatch(text):
+        return "issue", int(treffer["a"] or treffer["b"] or treffer["c"])
+    for art, muster in (("projekt", _PROJEKT), ("offen", _OFFEN)):
+        if treffer := muster.fullmatch(text):
+            name = _schluessel(treffer["name"])
+            name = "personalaiagent" if name in ("personalagent", "personalai") else name      # so nennt er ihn im Gespräch
+            ziel = [p for p in board_projekte if _schluessel(p) == name]
+            if len(ziel) == 1:
+                return art, ziel[0]
     if _KOSTEN.fullmatch(text):
         return "kosten", None
     if _GELANDET.fullmatch(text):
@@ -111,10 +151,10 @@ def _laufende(board: dict[str, Any]) -> list[dict[str, Any]]:
     issues = {i.get("nummer"): i for i in board.get("issues") or []}
     for p in board.get("prs") or []:
         nummer, projekt = orbi_aufgabe._nummer(p.get("branch")), str(p.get("projekt") or "")
-        if p.get("branch") in hier or not projekt or nummer is None or p.get("merge") == "gelandet" or chat_inspektor.ist_sensibles_thema(projekt):
+        if p.get("branch") in hier or not projekt or nummer is None or p.get("merge") == "gelandet" or orbi_aufgabe.verborgen(p):
             continue
-        ergebnis.append({"projekt": projekt, "nummer": nummer, "issue": issues.get(nummer) or {}, "pr": p, "ungesichert": None,
-                         "ungepusht": None, "signal": {}, "eigene": None, "commits": [], "fern": True})
+        ergebnis.append({"projekt": projekt, "nummer": nummer, "issue": {} if orbi_aufgabe.widerspruch(issues.get(nummer) or {}, projekt) else issues.get(nummer) or {}, "pr": p, "ungesichert": None,
+                         "ungepusht": None, "signal": {}, "eigene": None, "commits": [], "fern": True, "technik": p.get("technik")})
     return ergebnis
 
 
@@ -174,7 +214,7 @@ def _quellen(a: dict[str, Any]) -> list[dict[str, Any]]:
         landung = pr.get("landung") or {}
         quellen.append({"titel": f"Pull Request #{pr.get('nummer')}", "url": pr.get("url") or "", "zeilen": [
             "Stand: " + (", ".join(landung.get("stand") or []) or "unbekannt"), "Nächster Schritt: " + (landung.get("schritt") or "unbekannt")]})
-    if a["signal"]:
+    if a["signal"] and not a.get("technik"):      # vom Personal AI Agent bleiben Chattexte zu
         quellen.append({"titel": f"Chat ({_programm(a['signal'].get('harness'))})", "zeilen": [], "chat": a["projekt"]})
     return quellen
 
@@ -214,6 +254,43 @@ def _projekt(board: dict[str, Any], projekt: str) -> Antwort:
     return Antwort("\n".join(saetze), quellen)
 
 
+def _issue_projekt(board: dict[str, Any], nummer: Any) -> str:
+    return str((((board.get("issue_stand") or {}).get("karten") or {}).get(str(nummer)) or {}).get("projekt") or "")
+
+
+def _issue(board: dict[str, Any], nummer: int) -> Antwort:
+    issue = next((i for i in board.get("issues") or [] if i.get("nummer") == nummer), None)
+    projekt = _issue_projekt(board, nummer)
+    if issue is None or any(chat_inspektor.ist_sensibles_thema(p) and not lt.erlaubt(p) for p in [projekt, *orbi_aufgabe.label_projekte(issue)]):
+        fertig = [p for p in board.get("gelandet") or [] if orbi_aufgabe._nummer(p.get("branch")) == nummer and not orbi_aufgabe.verborgen(p)]
+        return Antwort(f"#{nummer} ist schon gelandet ({_wann(fertig[0].get('gemergt')) or 'Zeit unbekannt'}): {fertig[0].get('titel')}." if fertig
+                       else f"#{nummer} finde ich unter den offenen Aufgaben nicht.", [])
+    kurz, laufend = issue.get("kurz") or {}, _laufende(board)
+    teile = [f"#{nummer}{' in ' + projekt if projekt else ''}: {orbi_aufgabe._thema(str(issue.get('titel') or '')).rstrip('.')}.",
+             kurz.get("worum") or "Eine Kurzfassung steht nicht im Issue."]
+    if plan := kurz.get("plan") or []:
+        teile.append(f"{sum(bool(p.get('fertig')) for p in plan)} von {len(plan)} Schritten sind fertig.")
+    arbeit = next((a for a in laufend if a["nummer"] == nummer), None)
+    if arbeit:
+        teile.append(_taetigkeit(arbeit, board))
+        return Antwort(" ".join(teile), _quellen(arbeit))
+    reihe = [i.get("nummer") for i in orbi_aufgabe.danach(board, projekt, {a["nummer"] for a in laufend}, alle=True)]
+    teile.append("Daran arbeitet noch niemand" + (f", es steht auf Platz {reihe.index(nummer) + 1} von {len(reihe)} in der Warteschlange." if nummer in reihe else "."))
+    return Antwort(" ".join(teile), _quellen({"nummer": nummer, "projekt": projekt, "issue": issue, "pr": None, "signal": {}, "fern": True}))
+
+
+def _offen(board: dict[str, Any], projekt: str) -> Antwort:
+    laufend = [a for a in _laufende(board) if a["projekt"] == projekt]
+    warten = orbi_aufgabe.danach(board, projekt, {a["nummer"] for a in laufend}, alle=True)
+    if not laufend and not warten:
+        return Antwort(f"Bei {projekt} ist gerade keine Aufgabe offen.", [])
+    zeilen = [f"In Arbeit: {_aufgabe(a).rstrip('.')}." for a in laufend[:3]]
+    zeilen += [f"#{i.get('nummer')} {orbi_aufgabe._thema(str(i.get('titel') or '')).rstrip('.')}." for i in warten[:HOECHSTENS]]
+    if len(warten) > HOECHSTENS:
+        zeilen.append(f"Dazu {len(warten) - HOECHSTENS} weitere.")
+    return Antwort(f"Bei {projekt}: {len(laufend)} in Arbeit, {len(warten)} in der Warteschlange.\n" + "\n".join(zeilen), [])
+
+
 def _alle(board: dict[str, Any]) -> Antwort:
     aufgaben = _laufende(board)
     if not aufgaben:
@@ -232,12 +309,12 @@ def _alle(board: dict[str, Any]) -> Antwort:
 
 
 def _landung(board: dict[str, Any], nummer: int | None) -> Antwort:
-    prs = [p for p in board.get("prs") or [] if not chat_inspektor.ist_sensibles_thema(str(p.get("projekt") or ""))]
+    prs = [p for p in board.get("prs") or [] if not orbi_aufgabe.verborgen(p)]
     reihe = {r.get("nummer"): r for r in board.get("landereihe") or []}
 
     def satz(p: dict[str, Any]) -> str:
         wache = (board.get("landungen") or {}).get(str(p.get("nummer"))) or {}
-        return lage(p) + (f" OrbitDesk: {wache['text']}." if wache.get("text") else "")
+        return lage(p) + (" " + klartext.satz(wache["text"]) if wache.get("text") else "")
 
     def lage(p: dict[str, Any]) -> str:
         name = f"{p.get('projekt') or 'ohne Projekt'} #{orbi_aufgabe._nummer(p.get('branch')) or p.get('nummer')}"
@@ -281,13 +358,14 @@ def _kosten(board: dict[str, Any]) -> Antwort:
 
 
 def antwort(board: dict[str, Any], art: str, ziel: Any) -> Antwort:
-    erg = {"alle": lambda: _alle(board), "projekt": lambda: _projekt(board, ziel), "landung": lambda: _landung(board, ziel),
+    board = mit_technik(board)
+    erg = {"issue": lambda: _issue(board, ziel), "offen": lambda: _offen(board, ziel), "alle": lambda: _alle(board), "projekt": lambda: _projekt(board, ziel), "landung": lambda: _landung(board, ziel),
            "gelandet": lambda: _gelandet(board), "kosten": lambda: _kosten(board)}[art]()
     hinweise = []
     fehler = {str(f).partition(":")[0] for f in board.get("fehler") or []}
     if art != "kosten" and fehler & {"issues", "prs", "gelandet"}:
         hinweise.append("GitHub antwortet gerade nicht vollständig, der Stand kann älter sein.")
-    if art in ("alle", "projekt") and fehler & {"worktrees", "aktivitaet"}:
+    if art in ("alle", "projekt", "issue", "offen") and fehler & {"worktrees", "aktivitaet"}:
         hinweise.append("Arbeitsordner oder Chatsignale sind gerade nicht vollständig lesbar.")
     alter = board.get("stand_alter_s") or 0
     if alter > 120:

@@ -69,7 +69,7 @@ def test_plakette_chat_aktiv_zuletzt_oder_offen_und_wechsel():
     """)
     assert erg["stufen"] == ["Darf ich landen? · Prüfung läuft", "Pull Request · CI rot · Merge-Status offen",      # #431
                              "Pull Request · CI grün · Konflikt lösen", "Im Hangar · Wartet auf Merge",
-                             "Im Hangar · wird noch einmal geprüft", "Im Hangar · Prüfung inzwischen rot"]
+                             "Im Hangar · Prüfung läuft erneut", "Im Hangar · Prüfung fehlgeschlagen"]      # #603
     r = erg["ruht"]
     assert r["agent"] == "" and r["historisch"] and r["randHarness"] == "codex"
     assert r["chat"].startswith("treibt · zuletzt Codex · ")

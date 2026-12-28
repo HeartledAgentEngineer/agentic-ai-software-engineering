@@ -35,8 +35,7 @@ HARNESS_NAME = {"claude": "Claude", "codex": "Codex", "agy": "Antigravity", "her
 
 def thema_fuer_issue(issue: dict[str, Any], themen: list[str]) -> str:
     ziel = leitwarte_bindung.zuordnung(issue, issue_thema.laden())[0]
-    passend = [t for t in themen if ziel and leitwarte_bindung.projekt(t) == ziel]
-    return passend[0] if len(passend) == 1 else ""
+    return leitwarte_bindung.chat_thema(ziel, themen) if ziel else ""
 
 
 def starten(
@@ -66,7 +65,8 @@ def starten(
     url = str(issue.get("url") or "")
     nachricht = (f"Bitte übernimm Issue #{nummer} „{titel}“ nach AGENTS.md: Issue mit deinem Label belegen, "
                  f"bestehenden Projekt-Worktree prüfen, bei belegtem Projekt keinen zweiten Start auslösen. "
-                 "Prüfe zuerst den Bestand: Ist das Issue auf GitHub noch offen, und was davon ist schon erledigt? "
+                 "Ist das Issue auf GitHub noch offen, starte sofort den Branch mit werkzeuge/auftrag.py, damit das Shuttle fliegt, "
+                 "und lies dich erst danach ein. Prüfe dann den Bestand: Was davon ist schon erledigt? "
                  "Ist alles erledigt, nenne den Beleg im Issue und schlage das Schließen vor. Sonst setze nur die "
                  "sinnvolle Restarbeit um; was darüber hinausgeht, formuliere als neues Issue. "
                  f"Prüfbefehl grün, Pull Request mit Closes #{nummer}."

@@ -321,11 +321,11 @@ def test_orbi_berichtet_je_zustand_einmal_und_schweigen_dringend():
     assert klemmt["stufe"] == 2 and "meldet sich nicht" in klemmt["text"] and klemmt["kennung"] != eins["kennung"]
     assert orbi_proaktiv.pr_hinweise([{**p, "ci": "laeuft"}]) == []
     board = {"prs": [{**p, "projekt": "orbitdesk", "branch": "feat/orbitdesk-x-5"}], "landungen": {"8": {"text": "Claude Code ist informiert"}}}
-    assert "OrbitDesk: Claude Code ist informiert." in orbi_ueberblick._landung(board, 5).text
+    assert "Der Projektchat in Claude Code weiß Bescheid" in orbi_ueberblick._landung(board, 5).text
 
 
 def test_oberflaeche_und_kein_merge_im_modul():
     js = leitwarte_ui.render_js()
-    assert "Pull Requests zu Ende bringen" in js and '"Wache · " + wache.text' in js and "OrbitDesk führt nicht selbst zusammen" in js
+    assert "Pull Requests zu Ende bringen" in js and 'wache.satz || wache.text' in js and "OrbitDesk führt nicht selbst zusammen" in js
     quelle = open(landung.__file__, encoding="utf-8").read()
     assert '"merge",' not in quelle and "auto-merge" not in quelle and quelle.count("run([") == 1

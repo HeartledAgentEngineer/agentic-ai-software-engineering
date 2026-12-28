@@ -9,6 +9,9 @@ lesbar speichert (Claude Code, bei Codex die Zusammenfassung), und erscheinen ei
 """
 from __future__ import annotations
 
+import hashlib
+import threading
+from dataclasses import dataclass
 import itertools
 import json
 import re
@@ -192,10 +195,75 @@ def _chat_finden(thema: str, harness: str) -> tuple | str:
 
 
 _VERSAND = {
+    "wartet_auf_weckung": "In der Warteschlange. Codex konnte den Chat nicht aufwecken. Bitte nicht erneut senden.",
     "zugestellt": "Angekommen.",
     "eingereiht": "Eingereiht. Der Agent liest sie bei seinem nächsten Schritt.",
     "wartet_auf_sitzungsaktivitaet": "Gespeichert. Der Agent liest sie, sobald in dieser Sitzung wieder etwas passiert.",
 }
+
+
+@dataclass
+class _Quittung:
+    zeit: datetime
+    status: str
+    vergleich: bytes
+    geprueft: str = ""
+
+
+# Flüchtig, keine zweite Kopie der Unterhaltung. Ein Eintrag je Ziel, auch bei mehreren Browserfenstern.
+_quittungen: dict[tuple[str, str], _Quittung] = {}
+_sperre = threading.Lock()
+_CODEX = {
+    "eingereiht": "In der Warteschlange · Eingang bei Codex noch offen.",
+    "angekommen": "Im Codex-Chat angekommen · Bearbeitung noch nicht bestätigt.",
+    "wartet_auf_weckung": _VERSAND["wartet_auf_weckung"],
+    "unklar": "Zustellung unklar. Vor erneutem Senden bitte den Chat prüfen.",
+}
+
+
+def _abdruck(text: str) -> bytes:
+    return hashlib.sha256(text.strip().encode("utf-8")).digest()
+
+
+def _eingang(datei: Path, beleg: _Quittung) -> bool:
+    for roh in itertools.islice(chat_inspektor._zeilen_rueckwaerts(datei), ZEILEN_MAX):
+        try:
+            obj = json.loads(roh)
+            if not isinstance(obj, dict):
+                continue
+            zeit = datetime.fromisoformat(str(obj.get("timestamp")))
+            if zeit.tzinfo is None:
+                continue
+            if zeit < beleg.zeit:
+                break  # Rückwärts im zeitlich sortierten Protokoll, ältere Nachrichten zählen nie.
+        except ValueError:
+            continue
+        text = chat_nachricht._rollout_nutzertext(obj)
+        if text and _abdruck(text) == beleg.vergleich:
+            return True
+    return False
+
+
+def _codex_stand(name: str, sid: str, datei: Path, marke: str) -> dict[str, str] | None:
+    with _sperre:
+        beleg = _quittungen.get((name, sid))
+    if not beleg:
+        return None
+    if beleg.vergleich and beleg.geprueft != marke and beleg.status != "angekommen":
+        try:
+            angekommen = _eingang(datei, beleg)
+        except OSError:
+            pass  # Den nächsten Abruf erneut prüfen.
+        else:
+            with _sperre:
+                if angekommen:
+                    beleg.status = "angekommen"
+                beleg.geprueft = marke
+    with _sperre:
+        aktuell = _quittungen.get((name, sid))
+        if aktuell:
+            return {"status": aktuell.status, "zeit": aktuell.zeit.isoformat(), "meldung": _CODEX[aktuell.status]}
+    return None
 
 
 def senden(thema: Any, harness: Any, sitzung: Any, text: Any) -> dict[str, Any]:
@@ -210,12 +278,31 @@ def senden(thema: Any, harness: Any, sitzung: Any, text: Any) -> dict[str, Any]:
     _mtime, h, sid, _pfad, name, _groesse = chat
     if sid != sitzung:
         raise NichtGesendet("Der Chat hat inzwischen gewechselt. Nichts gesendet. Bitte die neue Anzeige prüfen.")
+    beleg = _Quittung(datetime.now(timezone.utc), "unklar", b"")
+
+    def merken(inhalt: str) -> None:
+        beleg.vergleich = _abdruck(inhalt)
+
     try:
-        # als_user wirkt nur bei Antigravity, hintergrund nur bei Hermes
-        erg = chat_nachricht.senden(h, sid, name, text.strip(), praefix="OrbitDesk", als_user=True, hintergrund=True)
+        erg = chat_nachricht.senden(h, sid, name, text.strip(), praefix="OrbitDesk", als_user=True,
+                                    hintergrund=True, codex_beleg=merken if h == "codex" else None)
         ok, status = erg.ok, erg.status
     except Exception:  # noqa: BLE001 - nach dem Aufruf ist offen, ob etwas ankam
         ok, status = False, "unklar"
+    if h == "codex":
+        if ok:
+            if status == "zugestellt":
+                beleg.status = "angekommen"
+            elif status in _CODEX:
+                beleg.status = status
+        with _sperre:
+            alt = _quittungen.get((name, sid))
+            if not alt or alt.zeit <= beleg.zeit:
+                _quittungen[name, sid] = beleg
+            if len(_quittungen) > 64:
+                del _quittungen[min(_quittungen, key=lambda k: _quittungen[k].zeit)]
+        return {"ok": beleg.status != "unklar", "status": beleg.status, "meldung": _CODEX[beleg.status],
+                "zeit": beleg.zeit.isoformat()}
     if ok and status in _VERSAND:
         return {"ok": True, "status": status, "meldung": _VERSAND[status]}
     return {"ok": False, "status": "unklar", "meldung": "Zustellung nicht bestätigt. Bitte im Chat nachsehen, bevor du erneut sendest."}
@@ -239,6 +326,8 @@ def stand(thema: str, harness: str = "", *, marke: str = "") -> dict[str, Any]:
     kopf = {"thema": thema, "harness": h, "sitzung": sid, "status": status, "zeit": zeit, "marke": neu, "grund": ""}
     if h == "claude":       # #425: Wo steckt die letzte Nachricht?
         kopf["auftrag"] = chat_nachricht.nachricht_stand(sid, protokoll=datei)
+    elif h == "codex":
+        kopf["auftrag"] = _codex_stand(name, sid, datei, neu)
     if marke and marke == neu:
         return dict(kopf, unveraendert=True)
     return dict(kopf, beitraege=beitraege if beitraege is not None else _aus_datei(h, datei))

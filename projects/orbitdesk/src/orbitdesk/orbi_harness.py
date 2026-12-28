@@ -6,8 +6,8 @@ das Gedächtnis des Prozesses ist nur Beschleunigung, nie Voraussetzung.
 
 Grenzen:
 * Kein API-Schlüssel gelangt in den Kindprozess, es zählt nur die Abo-Anmeldung. Kein stiller bezahlter Ersatz.
-* Leerer Arbeitsordner, keine Werkzeuge (Claude) bzw. nur lesend (Codex, Antigravity), keine Hooks und MCP-Server bei
-  Claude, keine gespeicherten Sitzungen bei Claude und Codex.
+* Leerer Arbeitsordner, keine Werkzeuge (Claude) bzw. nur lesend (Codex, Antigravity), keine Hooks bei Claude und Codex, keine
+  MCP-Server bei Claude, keine gespeicherten Sitzungen bei Claude und Codex.
 * Der Datenschutzschalter sitzt davor in `orbi_brain.aufrufen`: Sensibles kommt hier nie an.
 """
 from __future__ import annotations
@@ -34,6 +34,11 @@ RUHE_S = 300.0            # danach endet ein ungenutzter Prozess
 FRAGEN_JE_PROZESS = 12    # danach frisch, damit der Verlauf im Prozess nicht unbegrenzt wächst
 GRUNDREGEL = ("Du bist Orbi, die Stimme von OrbitDesk. Jede Nachricht enthält Anweisung, Verlauf und Frage. "
               "Antworte nur mit dem verlangten Text. Nutze keine Werkzeuge und lies keine Dateien.")
+# Orbi redet nur. Ohne diese Zusätze schickt Codex je Frage rund 6.000 statt 16.000 Token mit, wartet nicht auf Zusatzserver und führt nach
+# der Antwort keinen Hook aus (#522). Gilt nur für diesen Prozess; einen unbekannten Namen meldet Codex nur als Warnung.
+CODEX_AUS = ("hooks", "plugins", "apps", "shell_tool", "unified_exec", "multi_agent", "browser_use", "browser_use_external", "in_app_browser",
+             "computer_use", "image_generation", "view_image", "goals", "sleep_tool", "skill_search", "tool_suggest", "workspace_dependencies",
+             "code_mode_host")
 _SCHLUESSEL = ("API_KEY", "AUTH_TOKEN", "OPENROUTER", "ANTHROPIC_", "CLAUDECODE", "CLAUDE_CODE")
 
 
@@ -86,7 +91,7 @@ def befehl(harness: str, modell: str) -> list[str]:
                 "--system-prompt", GRUNDREGEL, "--input-format", "stream-json", "--output-format", "stream-json",
                 "--verbose"]
     if harness == "codex":
-        return [*anfang, "app-server"]
+        return [*anfang, "app-server", *(t for name in CODEX_AUS for t in ("-c", f"features.{name}=false")), "-c", "web_search=disabled"]
     return [*anfang, "--mode", "plan", "--sandbox", "--disable-slash-commands", "--model", modell,
             "--input-format", "stream-json", "--output-format", "stream-json", "--print", ""]
 

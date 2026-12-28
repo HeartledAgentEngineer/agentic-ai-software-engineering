@@ -134,7 +134,7 @@ def test_chat_nachricht_codex_ruft_sicherstellen_nur_ohne_transport(monkeypatch,
     assert aufrufe == []                                    # Test-Transport: kein Daemon-Aufruf
     reihenfolge = []
     monkeypatch.setattr(codex_daemon, "sicherstellen", lambda *a, **k: reihenfolge.append("daemon") or True)
-    monkeypatch.setattr(chat_nachricht, "_standard_transport", lambda c, t: reihenfolge.append("transport") or 0)
+    monkeypatch.setattr(codex_senden, "_transport", lambda c, t: reihenfolge.append("transport") or 0)
     chat_nachricht.senden("codex", sitzung, "orbitdesk", "Hallo")
     assert reihenfolge[:2] == ["daemon", "transport"]
 

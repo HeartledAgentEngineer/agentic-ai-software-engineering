@@ -149,8 +149,7 @@ def test_einstellungen_proaktiv_brain_und_sensibel_persistenz(daten_env: Path):
     assert anzeige.proaktiv_modus_lesen() == "voice"
     assert anzeige.brain_modus_lesen() == "gemini_fast"
     assert anzeige.sensibel_modus_lesen() is True
-    assert "personal-ai-agent" in anzeige.sensible_themen_lesen()
-    assert "bewerbungen-weiterbildung" in anzeige.sensible_themen_lesen()
+    assert anzeige.sensible_themen_lesen() == ("bewerbungen-weiterbildung",)      # #596: genau die gespeicherte Liste
 
     assert chat_inspektor.ist_sensibles_thema("bewerbungen-weiterbildung") is True
     with pytest.raises(ValueError):
