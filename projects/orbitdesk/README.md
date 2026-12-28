@@ -56,7 +56,7 @@ With automation on for a project, OrbitDesk keeps the work moving between my vis
 - After a merge it hands the next task of that project to the project's agent chat.
 - If a chat stops in the middle of a task, Orbi reads its last message after a minute, answers a simple question in my place or
   nudges it on. Question and answer are shown at the project. After two nudges without visible progress it stops.
-- A Claude chat whose process has ended is resumed under the same ID. A Codex goal that stopped at a usage limit continues once Codex is free again.
+- If a job is waiting for a Claude chat whose process has ended, OrbitDesk resumes that chat under the same ID, at most once per job. A Codex goal that stopped at a usage limit continues once Codex is free again.
 
 **What stays with me:** deleting, money, credentials, publishing, sending, personal data, industrial controllers and rule changes.
 A fixed word list checks for these first, then the model; in doubt the question comes to me. Such a filter can miss a case,
