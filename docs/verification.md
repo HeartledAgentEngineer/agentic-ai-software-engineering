@@ -10,7 +10,7 @@ on 2026-11-17 for pull request #32, commit `87e0aa7` (tested as merge commit `59
 
 | CI job | Runner | Local command (from the repository root) | Result line in the recorded run |
 |---|---|---|---|
-| Secret scan (gitleaks) | Ubuntu | runs as GitHub Action `gitleaks/gitleaks-action@v3` over the whole history | `no leaks found` |
+| Secret scan (gitleaks) | Ubuntu | runs as GitHub Action `gitleaks/gitleaks-action@v3`: new commits on a push or pull request, the whole history on manual dispatch | `no leaks found` |
 | Lint (ruff) | Ubuntu | `pip install ruff==0.6.9` · `ruff check .` | exit 0, no findings reported |
 | Tests · orbitdesk | Windows | `cd projects/orbitdesk` · `pip install -e ".[leiste,dev]"` · `python -m pytest -q` | `2043 passed, 1 skipped in 106.72s` |
 | Tests · typefree | Windows | `cd tools/typefree` · `pip install -r windows/requirements.txt -r windows/requirements-dev.txt` · `python -m pytest -q windows/tests` | `658 passed, 1 skipped in 22.26s` |
