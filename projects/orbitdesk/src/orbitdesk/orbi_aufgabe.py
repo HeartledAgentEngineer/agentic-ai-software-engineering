@@ -9,7 +9,7 @@ import re
 from datetime import datetime
 from typing import Any
 
-from . import chat_inspektor
+from . import chat_inspektor, leitwarte_bindung
 
 HOECHSTENS = 8          # laufende Aufgaben im Faktensatz
 DANACH = 2              # nächste Aufgaben je Projekt
@@ -50,6 +50,21 @@ def _thema(titel: str) -> str:
     return re.sub(r"^\S+\s+v[\d.]+:\s*", "", titel).strip() or titel
 
 
+def verborgen(eintrag: dict[str, Any]) -> bool:
+    """Sensible Projekte bleiben draußen. Ausnahme ist nur der freigegebene technische Auszug, den `mit_technik` markiert."""
+    return chat_inspektor.ist_sensibles_thema(str(eintrag.get("projekt") or "")) and not eintrag.get("technik")
+
+
+def label_projekte(issue: dict[str, Any]) -> list[str]:
+    """Alle Projekte, die ein Issue nennt. Bei widersprüchlichen Angaben zählt für die Sperre jedes einzelne."""
+    return [leitwarte_bindung.projekt(x.split(":", 1)[1]) for x in issue.get("labels") or [] if isinstance(x, str) and x.lower().startswith("projekt:")]
+
+
+def widerspruch(issue: dict[str, Any], projekt: Any) -> bool:
+    """Nennt das Issue neben `projekt` ein weiteres, gesperrtes Projekt? Dann bleibt sein Inhalt draußen."""
+    return any(p != leitwarte_bindung.projekt(projekt) and chat_inspektor.ist_sensibles_thema(p) for p in label_projekte(issue))
+
+
 def laufende(board: dict[str, Any]) -> list[dict[str, Any]]:
     """Alle begonnenen Aufgaben des Boards mit den Belegen, die es dazu gibt."""
     issues = {i.get("nummer"): i for i in board.get("issues") or [] if isinstance(i, dict)}
@@ -57,15 +72,15 @@ def laufende(board: dict[str, Any]) -> list[dict[str, Any]]:
     ergebnis = []
     for w in board.get("worktrees") or []:
         projekt, branch = str(w.get("projekt") or ""), w.get("branch")
-        if branch in (None, "", "main", "detached") or not projekt or chat_inspektor.ist_sensibles_thema(projekt):
+        if branch in (None, "", "main", "detached") or not projekt or verborgen(w):
             continue
         nr = _nummer(branch)
         platz = plaetze.get(projekt) if isinstance(plaetze.get(projekt), dict) else {}
         ergebnis.append({
-            "projekt": projekt, "nummer": nr, "issue": issues.get(nr) or {},
+            "projekt": projekt, "nummer": nr, "issue": {} if widerspruch(issues.get(nr) or {}, projekt) else issues.get(nr) or {},
             "pr": next((p for p in board.get("prs") or [] if p.get("branch") == branch), None),
             "ungesichert": w.get("ungesichert"), "ungepusht": w.get("ungepusht"),
-            "eigene": w.get("eigene"), "commits": w.get("commits") or [],
+            "eigene": w.get("eigene"), "commits": w.get("commits") or [], "technik": w.get("technik"),
             "signal": platz if platz.get("status") == "aktiv" and platz.get("branch") == branch else {},
         })
     return ergebnis
@@ -124,7 +139,7 @@ def _zeilen(a: dict[str, Any]) -> list[str]:
     return zeilen
 
 
-def danach(board: dict[str, Any], projekt: str, laufend: set[int | None]) -> list[dict[str, Any]]:
+def danach(board: dict[str, Any], projekt: str, laufend: set[int | None], alle: bool = False) -> list[dict[str, Any]]:
     """Die nächsten geplanten Aufgaben eines Projekts in der Reihenfolge der Oberfläche."""
     reihe = (board.get("reihenfolge") or {}).get(projekt)
     karten = (board.get("issue_stand") or {}).get("karten") or {}
@@ -132,10 +147,28 @@ def danach(board: dict[str, Any], projekt: str, laufend: set[int | None]) -> lis
              and (karten.get(str(i.get("nummer"))) or {}).get("projekt") == projekt]
     platz = {nr: n for n, nr in enumerate(reihe or [])}
     offen.sort(key=lambda i: (platz.get(i.get("nummer"), 9999), _version(str(i.get("titel") or "")), i.get("nummer") or 0))
-    return offen[:DANACH]
+    offen = [i for i in offen if not widerspruch(i, projekt)]
+    return offen if alle else offen[:DANACH]
 
 
-def fakten(board: dict[str, Any]) -> str:
+def genannte(board: dict[str, Any], text: str) -> list[dict[str, Any]]:
+    """Offene Issues, die der Satz per Nummer oder Projektname meint (#520), höchstens acht. Für das Modell, deshalb nie aus sensiblen Projekten.
+    Ist das Projekt unbekannt, bleibt das Issue ebenfalls draußen."""
+    karten = (board.get("issue_stand") or {}).get("karten") or {}
+    nummern = {int(n) for n in re.findall(r"(?:#|\b(?:issue|aufgabe|ticket|nummer)\s+(?:nummer\s+)?#?)(\d{1,6})\b", (text or "").casefold())}
+    flach = re.sub(r"[\W_]", "", (text or "").casefold())
+    ergebnis = []
+    for i in board.get("issues") or []:
+        projekt = str((karten.get(str(i.get("nummer"))) or {}).get("projekt") or "")
+        projekt = projekt or leitwarte_bindung.zuordnung(i, {})[0]
+        name = re.sub(r"[\W_]", "", projekt.casefold())
+        if projekt and (i.get("nummer") in nummern or (len(name) >= 4 and name in flach)) and not any(map(chat_inspektor.ist_sensibles_thema, [projekt, *label_projekte(i)])):
+            ergebnis.append({**i, "projekt": projekt})
+    ergebnis.sort(key=lambda i: i.get("nummer") not in nummern)
+    return ergebnis[:HOECHSTENS]
+
+
+def fakten(board: dict[str, Any], text: str = "") -> str:
     """Belegte Fakten zu allen laufenden Aufgaben und dem, was danach kommt."""
     aufgaben = laufende(board)
     nummern = {a["nummer"] for a in aufgaben}
@@ -149,6 +182,12 @@ def fakten(board: dict[str, Any]) -> str:
             worum = (i.get("kurz") or {}).get("worum")
             zeilen.append(f"Danach in {projekt}: #{i.get('nummer')} {_thema(str(i.get('titel') or ''))}"
                           + (f" ({worum})" if worum else ""))
+    for i in genannte(board, text):
+        kurz = i.get("kurz") or {}
+        schritte = "; ".join(p["text"] for p in kurz.get("plan") or [] if not p.get("fertig"))
+        zeilen.append(f"Gefragt: #{i.get('nummer')}" + f" in {i['projekt']}: {_thema(str(i.get('titel') or ''))}. "
+                      + (kurz.get("worum") or "Keine Kurzfassung.") + (f" Offene Schritte: {schritte}" if schritte else "")
+                      + ("" if i.get("nummer") in nummern else " Daran arbeitet noch niemand."))
     alter = board.get("stand_alter_s") or 0
     if alter > 60:
         zeilen.append(f"Achtung: Dieser Stand ist {round(alter / 60)} Minuten alt.")
@@ -158,6 +197,12 @@ def fakten(board: dict[str, Any]) -> str:
 def antwort(board: dict[str, Any], text: str) -> str:
     """Antwort ohne Modell: die genannte Aufgabe, sonst jede laufende in einem Satz."""
     aufgaben = laufende(board)
+    ruhend = [i for i in genannte(board, text) if i.get("nummer") not in {a["nummer"] for a in aufgaben}]
+    gefragt = {int(n) for n in re.findall(r"\d{1,6}", text or "")}
+    ruhend = [i for i in ruhend if i.get("nummer") in gefragt] or ruhend
+    if ruhend and (ruhend[0].get("nummer") in gefragt or not any(a["projekt"] == ruhend[0]["projekt"] for a in aufgaben)):
+        return " ".join(f"#{i.get('nummer')} {_thema(str(i.get('titel') or ''))}: {(i.get('kurz') or {}).get('worum') or 'keine Kurzfassung.'} "
+                        "Daran arbeitet noch niemand." for i in ruhend[:3])
     if not aufgaben:
         return "Gerade läuft keine Aufgabe."
     klein = (text or "").casefold()

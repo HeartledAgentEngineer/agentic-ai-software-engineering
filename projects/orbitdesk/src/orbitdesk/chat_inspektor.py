@@ -52,12 +52,11 @@ def _normalisiere_thema(thema: str | None) -> str:
 
 
 def ist_sensibles_thema(thema: str | None) -> bool:
-    """Prüft, ob ein Thema als sensibel eingestuft ist (inkl. `personal-ai-agent` und Aliasse)."""
+    """Prüft, ob ein Thema als sensibel eingestuft ist (laut Einstellung, inkl. Aliasse)."""
     norm = _normalisiere_thema(thema)
     if not norm:
         return False
     sensible = {_normalisiere_thema(t) for t in anzeige.sensible_themen_lesen()}
-    sensible.update(_normalisiere_thema(t) for t in anzeige.SENSIBLE_STANDARD_THEMEN)
     return norm in sensible
 
 

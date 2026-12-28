@@ -1,5 +1,6 @@
 """#375: Hermes-Kosten vollständig aus dem Aufruf-Protokoll, mit Verbrauch je Chat."""
 import json
+import os
 import shutil
 import sqlite3
 import subprocess
@@ -141,10 +142,10 @@ def test_karte_oeffnet_die_liste():
     html, js = leitwarte_ui.render_html(), leitwarte_ui.render_js()
     assert 'id="kosten-fenster"' in html and 'id="kosten-zeitraum"' in html
     assert "/api/hermes/kosten?zeitraum=" in js
-    assert "Schätzung" in html
+    assert "Umsatzsteuer" in html and "geschätzt" in html and 'id="kosten-zeitwahl"' in html
     assert ".kont { pointer-events:auto; }" in html      # sonst faengt die Buehne jeden Tipp auf die Karte ab
     from orbitdesk.hermes_kosten import ZEITRAEUME
-    assert all(f'data-zeitraum="{z}"' in html for z in ZEITRAEUME)      # jeder Zeitraum ein Knopf
+    assert all(f'data-zeitraum="{z}"' in html for z in ZEITRAEUME)      # jeder Zeitraum steht zur Auswahl
 
 
 def test_aufschluesselung_je_modell_und_unbekanntes_bleibt_unbekannt(quelle):
@@ -159,15 +160,17 @@ def test_aufschluesselung_je_modell_und_unbekanntes_bleibt_unbekannt(quelle):
     chat = next(c for c in d["chats"] if c["titel"] == "Alpha bauen")
     a, b = chat["je_modell"]
     assert a == {"modell": "m/a", "aufrufe": 3, "eingabe": 1_000_025, "zwischenspeicher": 20, "ausgabe": 500_000, "lueckenhaft": True,
-                 "usd": pytest.approx(2.000007)}
-    assert b == {"modell": "ohne/preis", "aufrufe": 1, "eingabe": None, "zwischenspeicher": None, "ausgabe": None, "lueckenhaft": False, "usd": None}
+                 "usd": pytest.approx(2.000007), "usd_eingabe": pytest.approx(1.000005), "usd_zwischenspeicher": pytest.approx(0.000002),
+                 "usd_ausgabe": pytest.approx(1.0)}
+    assert b == {"modell": "ohne/preis", "aufrufe": 1, "eingabe": None, "zwischenspeicher": None, "ausgabe": None, "lueckenhaft": False, "usd": None,
+                 "usd_eingabe": None, "usd_zwischenspeicher": None, "usd_ausgabe": None}
     assert "ohne/preis" in json.dumps(d) and "Geheim" not in json.dumps(d)
     assert sum(m["usd"] or 0 for m in chat["je_modell"]) == pytest.approx(chat["usd"])
 
 
 def test_ganze_karte_und_zeile_klappen_auf():
     js = leitwarte_ui.render_js()
-    for teil in ('box.addEventListener("click", kostenOeffnen)', "Alle Chats ›", "davon Zwischenspeicher", "Kosten, geschätzt", '"unbekannt"',
+    for teil in ('box.addEventListener("click", kostenOeffnen)', "Alle Chats ›", "Eingabe neu", "Zwischenspeicher", "Vor der Messung", '"unbekannt"',
                  "% des Verbrauchs in diesem Zeitraum", 'setAttribute("aria-expanded"'):
         assert teil in js, teil
 
@@ -254,11 +257,110 @@ def test_karte_schaltet_zeitraum_und_waehrung():
     if not node:
         pytest.skip("node fehlt")
     js = leitwarte_ui.render_js()
-    code = "var kostenKurs = null;" + js[js.index("  function usd("):js.index("  function passt(")] + js[js.index("  function euro("):js.index("  function kostenModelle(")]
+    code = "var kostenKurs = null;" + js[js.index("  function usd("):js.index("  function passt(")] + js[js.index("  var KOSTEN_AUFSCHLAG"):js.index("  function kostenModelle(")]
     code += """
       const aus = [euroUndDollar(20.51), euro(0.004)]; kostenKurs = { wert: 1.0695, datum: "2026-12-24" };
       aus.push(euroUndDollar(20.51), euro(0.004), euro(0), euro(2139), kostenBetrag(null)); console.log(JSON.stringify(aus));"""
     r = subprocess.run([node, "-"], input=code, capture_output=True, encoding="utf-8", timeout=20)
     assert r.returncode == 0, r.stderr[-800:]
-    assert json.loads(r.stdout) == ["$20.51", "< $0.01", "19,18 € ($20.51)", "< 0,01 €", "0,00 €", "2.000,00 €", "unbekannt"]
+    assert json.loads(r.stdout) == ["$20.51", "< $0.01", "25,48 € ($20.51)", "< 0,01 €", "0,00 €", "2.657,04 €", "unbekannt"]
     assert "orbitdesk_kostenzeitraum" in js and "ev.stopPropagation(); setzen(naechster.id" in js
+
+
+@pytest.fixture
+def mit_vorgeschichte(quelle):
+    """Ein Chat vor dem Protokoll, zwei Aufrufe mit echter Abrechnung und der Schlüsselstand von OpenRouter (#524)."""
+    c = sqlite3.connect(quelle.db)
+    c.execute("drop table sessions")
+    c.execute("create table sessions(id text, title text, source text, parent_session_id text, model text, started_at real, last_activity_at real, "
+              "billing_provider text, input_tokens int, cache_read_tokens int, cache_write_tokens int, output_tokens int, api_call_count int, estimated_cost_usd real)")
+    def tag(n):
+        return (JETZT - timedelta(days=n)).timestamp()
+    c.executemany("insert into sessions values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", [
+        ("alt", "Früher Chat", "cli", None, "m/a", tag(80), tag(79), "openrouter", 1000, 5000, 0, 100, 7, 4.0),
+        ("alt2", "Geheimes Früher", "cli", None, "m/a", tag(80), tag(78), "openrouter", 10, 0, 0, 0, 1, 1.0),
+        ("azure", "Anderer Anbieter", "cli", None, "m/a", tag(80), tag(79), "azure", 10, 0, 0, 0, 1, 9.0),
+        ("s1", "Alpha bauen", "cli", None, "m/a", tag(40), tag(0), "openrouter", 10, 0, 0, 0, 1, 50.0)])
+    c.commit(); c.close()
+    with quelle.log.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(dict(json.loads(zeile("s1", model="ohne/preis")), kennung="gen-1")) + "\n")
+        f.write(json.dumps(dict(json.loads(zeile("s1", cache=1_000_000)), kennung="gen-2")) + "\n")
+    quelle.abrechnung.write_text("zeit_utc;kosten_usd;kennung\nx;0.5;gen-1\nx;3,3;gen-2\n", encoding="utf-8")
+    quelle.schluesselstand.write_text("Schluessel;Verbrauch USD\nandere;999\nHermes Agent;20,000000\n", encoding="utf-8-sig")
+    os.utime(quelle.schluesselstand, (tag(41), tag(41)))      # abgelesen, bevor das Protokoll begann
+    return quelle
+
+
+def test_vor_der_messung_schliesst_die_luecke_zum_schluesselstand(mit_vorgeschichte):
+    q = mit_vorgeschichte
+    s, d = q.summen(), q.chats("gesamt")
+    assert d["vorher"] == pytest.approx(15.0)      # 20 am Schlüssel, davon 4 + 1 in bekannten Chats
+    assert s["gesamt"]["usd"] == pytest.approx(5.1 + 20 + 3.8) == d["summe"]["usd"]
+    assert sum(c["usd"] for c in d["chats"]) + d["sensibel"]["usd"] + d["vorher"] == pytest.approx(d["summe"]["usd"])
+    alt = next(c for c in d["chats"] if c["titel"] == "Früher Chat")
+    assert (alt["usd"], alt["aufrufe"], alt["tokens"]) == (pytest.approx(4.0), 7, 6100)
+    assert "Geheim" not in json.dumps(d)
+
+
+def test_vor_der_messung_nur_in_zeitraeumen_die_alles_davor_enthalten(mit_vorgeschichte):
+    q = mit_vorgeschichte
+    assert {z for z in hk.ZEITRAEUME if q.chats(z)["vorher"]} == {"tage90", "jahr_roll", "jahr", "gesamt"}
+    for z in hk.ZEITRAEUME:
+        assert q.summen()[z]["usd"] == q.chats(z)["summe"]["usd"]
+
+
+def test_abgerechnete_aufrufe_zaehlen_mit_dem_echten_betrag(mit_vorgeschichte):
+    alpha = next(c for c in mit_vorgeschichte.chats("heute")["chats"] if c["titel"] == "Alpha bauen")
+    je = {m["modell"]: m for m in alpha["je_modell"]}
+    assert je["ohne/preis"]["usd"] == pytest.approx(0.5) and alpha["ohne_preis"] == 0
+    assert je["m/a"]["usd"] == pytest.approx(2.0 + 3.3)      # 2,0 geschätzt, 3,3 statt geschätzter 1,1 abgerechnet
+    assert je["m/a"]["usd_zwischenspeicher"] == pytest.approx(0.3)
+    for m in je.values():
+        assert m["usd_eingabe"] + m["usd_zwischenspeicher"] + m["usd_ausgabe"] == pytest.approx(m["usd"])
+
+
+def test_ohne_schluesselstand_bleiben_die_alten_chats(mit_vorgeschichte):
+    mit_vorgeschichte.schluesselstand.unlink()
+    d = mit_vorgeschichte.chats("gesamt")
+    assert d["vorher"] == 0 and any(c["titel"] == "Früher Chat" for c in d["chats"])
+
+
+def ablesen(q, usd, zeit, **mehr):
+    q.verbrauch_datei.write_text(json.dumps({"verbrauch_usd": usd, "zeit": zeit, **mehr}), encoding="utf-8")
+
+
+def test_laufender_abgleich_zeigt_was_noch_keinem_chat_gehoert(mit_vorgeschichte):
+    q = mit_vorgeschichte
+    vorher, jetzt = q.summen()["gesamt"]["usd"], q.uhr().timestamp()
+    assert q.chats("gesamt")["abgleich"] is None
+    ablesen(q, vorher + 2.5, jetzt)
+    d = q.chats("gesamt")
+    assert d["abgleich"]["offen"] == pytest.approx(2.5) and d["abgleich"]["usd"] == pytest.approx(vorher + 2.5)
+    assert d["summe"]["usd"] == pytest.approx(vorher + 2.5) == q.summen()["gesamt"]["usd"]
+    assert q.chats("heute")["abgleich"] is None and q.chats("woche")["abgleich"] is None
+    for z in hk.ZEITRAEUME:
+        assert q.summen()[z]["usd"] == pytest.approx(q.chats(z)["summe"]["usd"])
+
+
+def test_schaetzung_ueber_der_abrechnung_kuerzt_nichts(mit_vorgeschichte):
+    q = mit_vorgeschichte
+    vorher = q.summen()["gesamt"]["usd"]
+    ablesen(q, vorher - 1, q.uhr().timestamp())
+    d = q.chats("gesamt")
+    assert d["abgleich"]["offen"] == pytest.approx(-1) and d["summe"]["usd"] == pytest.approx(vorher)
+
+
+def test_spaetere_aufrufe_zaehlen_nicht_gegen_eine_alte_ablesung(mit_vorgeschichte):
+    q = mit_vorgeschichte
+    q.summen()
+    ablesen(q, 20.0, q._beginn - 1)      # abgelesen, bevor der erste Aufruf protokolliert war
+    assert q.chats("gesamt")["abgleich"]["offen"] == pytest.approx(0, abs=1e-6)
+
+
+@pytest.mark.parametrize("inhalt", ["", "[]", "{}", '{"verbrauch_usd": "7", "zeit": 1}', '{"verbrauch_usd": true, "zeit": 1}',
+                                    '{"verbrauch_usd": -1, "zeit": 1}', '{"verbrauch_usd": NaN, "zeit": 1}', '{"verbrauch_usd": 5, "zeit": 99999999999}'])
+def test_unbrauchbare_ablesung_aendert_nichts(mit_vorgeschichte, inhalt):
+    q = mit_vorgeschichte
+    vorher = q.summen()["gesamt"]["usd"]
+    q.verbrauch_datei.write_text(inhalt, encoding="utf-8")
+    assert q.chats("gesamt")["abgleich"] is None and q.summen()["gesamt"]["usd"] == vorher

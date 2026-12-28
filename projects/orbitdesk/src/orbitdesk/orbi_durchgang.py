@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from typing import Any, Callable
 
-from . import beschreibung, chat_inspektor, issue_reihenfolge, issue_thema, leitwarte_bindung, orbi_ueberblick as ou
+from . import beschreibung, chat_inspektor, issue_reihenfolge, issue_thema, leitwarte_bindung, leitwarte_technik, orbi_aufgabe, orbi_ueberblick as ou
 
 KURZ, LANG = 260, 1500
 RUHE_S = 15 * 60                # so lange wartet ein Durchgang auf das nächste Wort
@@ -22,6 +22,8 @@ _BEGINN = re.compile(r"(?:bitte |jetzt |komm |kannst du |können wir |wollen wir
                      r"(?:mit mir |mir |mal )*(?:geh|gehe|gehen|lass|lasst|lies|sprich|die|alle|das|pull|prs|issues|aufgaben)\b")
 _ZEIG = re.compile(r"(?:bitte )?(?:zeige?|öffne|lies)(?: mir)?(?: mal)?(?: bitte)?(?: (?:das|den|die))?(?: (?P<art>issue|aufgabe|ticket|pull request|pr))?"
                    r" #?(?P<nr>\d{1,6})(?: (?:vor|an))?")
+_BEI = re.compile(r"\s*(?:(?:hey |hallo )?orbi,?\s+)?(?:bitte\s+)?(?:schreibe?|ergänze?|notiere?|füge?|hänge?)(?:\s+(?:mal|bitte|noch))*\s+(?:bei|zu|in|an)\s+(?:dem\s+|der\s+)?"
+                  r"(?:(?:issue|aufgabe|ticket|nummer)\s+)?#?(?P<nr>\d{1,6})(?:\s+(?:noch|bitte))*(?:\s+(?:dazu|hinzu|an))?\s*[:,]?\s+(?P<neu>.+)", re.I | re.S)
 _VON = re.compile(r"\b(?:von|für|bei|aus|in|zu) (?:dem |der |das )?(?:projekt )?(?P<name>[\w-]+(?: [\w-]+)?)")
 _WEITER = re.compile(r"(?:(?:ja|gut|okay|ok|genau|prima|bitte|das passt|passt|so|alles klar|weiter|überspringen|(?:das |der |zum )?nächste[nrs]?)(?: |$))+")
 _ZURUECK = frozenset({"zurück", "noch mal zurück", "das vorige", "vorheriges", "eins zurück"})
@@ -39,6 +41,10 @@ _FOLGE = re.compile(r"(?:bitte )?(?:(?:nimm|mach|zieh|schieb|setz)e? )?(?:das |d
 def wunsch(text: str, board: dict[str, Any]) -> dict[str, Any] | None:
     """Beginn eines Durchgangs oder ein einzelnes Issue/PR. `fehler` statt eines geratenen Projekts."""
     norm = ou._norm(text)
+    dazu = _BEI.fullmatch(text)
+    if dazu:
+        passend = [p for p in _punkte(board, "issue") if p["nummer"] == int(dazu["nr"])]
+        return {"punkte": passend, "dazu": dazu["neu"]} if passend else {"fehler": f"#{dazu['nr']} finde ich unter den offenen Aufgaben nicht."}
     treffer = _ZEIG.fullmatch(norm)
     if treffer:
         nr = int(treffer["nr"])
@@ -69,10 +75,13 @@ def _punkte(board: dict[str, Any], art: str) -> list[dict[str, Any]]:
     lokal, issues = issue_thema.laden(), []
     folge = {n: i for liste in issue_reihenfolge.lesen(board).values() for i, n in enumerate(liste, 1)}
     for i in board.get("issues") or []:
+        if any(chat_inspektor.ist_sensibles_thema(p) and not leitwarte_technik.erlaubt(p) for p in orbi_aufgabe.label_projekte(i)):
+            continue
         issues.append({"art": "issue", "nummer": i.get("nummer"), "projekt": str(leitwarte_bindung.zuordnung(i, lokal)[0] or "")})
     issues.sort(key=lambda p: (p["projekt"], folge.get(p["nummer"], 0)))
     alle = [*(prs if art != "issue" else []), *(issues if art != "pr" else [])]
-    return [p for p in alle if type(p["nummer"]) is int and not (p["projekt"] and chat_inspektor.ist_sensibles_thema(p["projekt"]))]
+    return [p for p in alle if type(p["nummer"]) is int
+            and not (p["projekt"] and chat_inspektor.ist_sensibles_thema(p["projekt"]) and not leitwarte_technik.erlaubt(p["projekt"]))]
 
 
 def _klartext(text: str, grenze: int) -> str:
@@ -170,8 +179,10 @@ class Durchgang:
         titel, body = self.stand["titel"], self.stand["text"]
         if self.entwurf and "titel" in self.entwurf:      # mehrere Änderungen vor einem „ja“
             titel, body = self.entwurf["titel"], self.entwurf["text"]
+        verworfen = " Der Vorschlag davor ist verworfen." if self.entwurf else ""
+        self.entwurf = None      # #520: misslingt die Änderung, speichert ein späteres „ja“ nicht den alten Entwurf
         if not neu:
-            return "Ich habe keinen Text verstanden."
+            return "Ich habe keinen Text verstanden." + verworfen
         if art == "titel":
             titel, was = neu.rstrip("."), f"Neuer Titel: „{neu.rstrip('.')}“."
         elif art == "dazu":
@@ -182,7 +193,7 @@ class Durchgang:
             stellen = [m.span() for m in re.finditer(re.escape(alt), body, re.I)]
             im_titel = [m.span() for m in re.finditer(re.escape(alt), titel, re.I)]
             if not alt or len(stellen) + len(im_titel) != 1:
-                return f"„{alt}“ steht dort " + ("nicht" if not stellen + im_titel else "mehrmals") + ". Sag mir bitte die Stelle genauer."
+                return f"„{alt}“ steht dort " + ("nicht" if not stellen + im_titel else "mehrmals") + ". Sag mir bitte die Stelle genauer." + verworfen
             if stellen:
                 a, b = stellen[0]
                 body = body[:a] + neu + body[b:]

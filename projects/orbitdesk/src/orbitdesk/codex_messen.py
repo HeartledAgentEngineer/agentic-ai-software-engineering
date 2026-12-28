@@ -28,7 +28,7 @@ import subprocess
 import threading
 import time
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Callable
 
 from . import __version__, codex_senden, modelle, signale
 
@@ -358,8 +358,13 @@ def _beenden(prozess: subprocess.Popen, faden: "threading.Thread | None", job: "
             job.schliessen()   # KILL_ON_JOB_CLOSE: letzte Sicherung gegen übrig gebliebene Nachkommen
 
 
-def _abfragen(programm: str, frist: float) -> dict[str, dict]:
-    """Prozess starten, Gespräch führen, Prozess immer beenden. Gibt die geprüften Fenster zurück."""
+def _limits(gespraech: _Gespraech) -> dict[str, dict]:
+    gespraech.senden(_nachricht(id=2, method="account/rateLimits/read"))
+    return _fenster_aus(gespraech.antwort(2))
+
+
+def _abfragen(programm: str, frist: float, fragen: Callable[[_Gespraech], Any] = _limits, faehigkeiten: dict[str, Any] | None = None) -> Any:
+    """Prozess starten, Gespräch führen, Prozess immer beenden. Gibt das Ergebnis von `fragen` zurück, ohne Angabe die geprüften Fenster."""
     beginn = time.monotonic()
     ende = beginn + frist
     job = _Job.erzeugen()
@@ -402,12 +407,13 @@ def _abfragen(programm: str, frist: float) -> dict[str, dict]:
         lesefaden.start()
         faden = lesefaden     # erst nach gelungenem Start: ein nie gestarteter Faden wird nicht eingesammelt
         gespraech = _Gespraech(prozess, zeilen, ende)
-        gespraech.senden(_nachricht(id=1, method="initialize",
-                                    params={"clientInfo": {"name": "master-schalter", "version": __version__}}))
+        werte: dict[str, Any] = {"clientInfo": {"name": "master-schalter", "version": __version__}}
+        if faehigkeiten:
+            werte["capabilities"] = faehigkeiten
+        gespraech.senden(_nachricht(id=1, method="initialize", params=werte))
         gespraech.antwort(1)
         gespraech.senden(_nachricht(method="initialized"))
-        gespraech.senden(_nachricht(id=2, method="account/rateLimits/read"))
-        return _fenster_aus(gespraech.antwort(2))
+        return fragen(gespraech)
     finally:
         # Immer – auch wenn der Fadenstart scheitert. Scheitert die Bereinigung, ist das der gravierendere Fehler.
         _beenden(prozess, faden, job, ende + GNADENFRIST + modelle.bereinigungsvorbehalt())

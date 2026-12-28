@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Iterable
 
 from . import modi, rollen
-from .signale import Fenster, Kontingent, _atomar_schreiben, daten_ordner
+from .signale import Fenster, Kontingent, _atomar_schreiben, daten_ordner, erneut_bei_sperre
 from .zustand import Zustand
 
 if TYPE_CHECKING:
@@ -143,7 +143,7 @@ def einstellungen_datei() -> Path:
 def schwelle(datei: Path | None = None) -> int:
     """Schwelle in Prozent (1–100) aus `einstellungen.json`, sonst 97."""
     try:
-        roh = json.loads((datei or einstellungen_datei()).read_text(encoding="utf-8"))
+        roh = _einstellungen_laden(datei)
     except (OSError, ValueError):
         return STANDARD_SCHWELLE
     wert = roh.get("schwelle") if isinstance(roh, dict) else None
@@ -156,21 +156,13 @@ def schwelle_setzen(wert: int, datei: Path | None = None) -> None:
     """Schreibt die Schwelle (ganze Zahl 1–100) atomar; andere Felder der Datei bleiben erhalten."""
     if isinstance(wert, bool) or not isinstance(wert, int) or not 1 <= wert <= 100:
         raise ValueError(f"Schwelle muss eine ganze Zahl von 1 bis 100 sein, nicht {wert!r}")
-    datei = datei or einstellungen_datei()
-    try:
-        roh = json.loads(datei.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        roh = {}
-    if not isinstance(roh, dict):
-        roh = {}
-    roh["schwelle"] = wert
-    _atomar_schreiben(datei, json.dumps(roh, ensure_ascii=False, indent=2))
+    _einstellung_setzen("schwelle", wert, datei)
 
 
 def claude_takt_min(datei: Path | None = None) -> int:
     """Messintervall in Minuten (1–60) aus `einstellungen.json`, sonst jede Minute."""
     try:
-        roh = json.loads((datei or einstellungen_datei()).read_text(encoding="utf-8"))
+        roh = _einstellungen_laden(datei)
     except (OSError, ValueError):
         return 1
     wert = roh.get("claude_takt_min") if isinstance(roh, dict) else None
@@ -183,15 +175,7 @@ def claude_takt_setzen(wert: int, datei: Path | None = None) -> None:
     """Speichert das Claude-Messintervall (ganze Minuten 1–60) und erhält andere Felder."""
     if isinstance(wert, bool) or not isinstance(wert, int) or not 1 <= wert <= 60:
         raise ValueError("Claude-Takt muss eine ganze Zahl von 1 bis 60 sein")
-    datei = datei or einstellungen_datei()
-    try:
-        roh = json.loads(datei.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        roh = {}
-    if not isinstance(roh, dict):
-        roh = {}
-    roh["claude_takt_min"] = wert
-    _atomar_schreiben(datei, json.dumps(roh, ensure_ascii=False, indent=2))
+    _einstellung_setzen("claude_takt_min", wert, datei)
 
 
 def automatik_an(datei: Path | None = None) -> bool:
@@ -200,9 +184,14 @@ def automatik_an(datei: Path | None = None) -> bool:
     return bool(roh.get("automatik"))
 
 
+def _einstellungen_laden(datei: Path | None = None) -> object:
+    """Inhalt der Datei. Windows verweigert das Lesen im Moment des Austauschs; dann gleich noch einmal (#551)."""
+    return json.loads(erneut_bei_sperre(lambda: (datei or einstellungen_datei()).read_text(encoding="utf-8")))
+
+
 def _einstellungen_lesen(datei: Path | None = None) -> dict:
     try:
-        roh = json.loads((datei or einstellungen_datei()).read_text(encoding="utf-8"))
+        roh = _einstellungen_laden(datei)
     except (OSError, ValueError):
         return {}
     return roh if isinstance(roh, dict) else {}
@@ -210,7 +199,11 @@ def _einstellungen_lesen(datei: Path | None = None) -> dict:
 
 def _einstellung_setzen(schluessel: str, wert: object, datei: Path | None = None) -> None:
     ziel = datei or einstellungen_datei()
-    roh = _einstellungen_lesen(ziel)
+    try:
+        roh = _einstellungen_laden(ziel)
+    except (FileNotFoundError, ValueError):
+        roh = {}                # jeder andere Lesefehler bricht ab, sonst gingen alle übrigen Einstellungen verloren (#551)
+    roh = roh if isinstance(roh, dict) else {}
     roh[schluessel] = wert
     _atomar_schreiben(ziel, json.dumps(roh, ensure_ascii=False, indent=2))
 
@@ -290,26 +283,21 @@ def master_folgt_setzen(aktiv: bool, datei: Path | None = None) -> bool:
 
 
 def sensible_themen_lesen(datei: Path | None = None) -> tuple[str, ...]:
-    """Liste aller als sensibel markierten Themen (inklusive Standard `personal-ai-agent`)."""
+    """Sensible Themen laut Einstellung, auch eine leere Liste gilt (#596). Ohne lesbare Einstellung die vorsichtige Vorgabe."""
     roh = _einstellungen_lesen(datei).get("sensible_themen")
-    sammlung: list[str] = list(SENSIBLE_STANDARD_THEMEN)
-    if isinstance(roh, list):
-        for eintrag in roh:
-            norm = str(eintrag or "").strip().lower().replace("_", "-").replace(" ", "-")
-            if norm and norm not in sammlung:
-                sammlung.append(norm)
-    return tuple(sammlung)
+    return _themen_norm(roh) if isinstance(roh, list) else SENSIBLE_STANDARD_THEMEN
+
+
+def _themen_norm(themen: Iterable[object]) -> tuple[str, ...]:
+    namen = (str(t or "").strip().lower().replace("_", "-").replace(" ", "-") for t in themen)
+    return tuple(dict.fromkeys(n for n in namen if n))
 
 
 def sensible_themen_setzen(themen: Iterable[str], datei: Path | None = None) -> tuple[str, ...]:
-    """Speichert zusätzliche sensible Themennamen atomar in `einstellungen.json`."""
-    sauber: list[str] = list(SENSIBLE_STANDARD_THEMEN)
-    for eintrag in themen:
-        norm = str(eintrag or "").strip().lower().replace("_", "-").replace(" ", "-")
-        if norm and norm not in sauber:
-            sauber.append(norm)
-    _einstellung_setzen("sensible_themen", sauber, datei)
-    return tuple(sauber)
+    """Speichert die vollständige Liste sensibler Themen atomar in `einstellungen.json`."""
+    sauber = _themen_norm(themen)
+    _einstellung_setzen("sensible_themen", list(sauber), datei)
+    return sauber
 
 
 AUTO_WIRKSAM, AUTO_WARTET, AUTO_AUS, AUTO_OHNE_PAAR, AUTO_UNBEKANNT = "wirksam", "wartet", "aus", "ohne", "?"
@@ -345,15 +333,7 @@ def auto_zustand(hauptschalter: bool | None, paar_aktiv: bool | None, master: st
 
 def automatik_setzen(an: bool, datei: Path | None = None) -> None:
     """Automatik ein- oder ausschalten; andere Felder der Datei bleiben erhalten."""
-    datei = datei or einstellungen_datei()
-    try:
-        roh = json.loads(datei.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        roh = {}
-    if not isinstance(roh, dict):
-        roh = {}
-    roh["automatik"] = bool(an)
-    _atomar_schreiben(datei, json.dumps(roh, ensure_ascii=False, indent=2))
+    _einstellung_setzen("automatik", bool(an), datei)
 
 
 WEG_ALT = "alt"
@@ -367,7 +347,7 @@ WEG_AUSWAHL = tuple((WEG_NAMEN[w], w) for w in AUTOMATIK_WEGE)
 def automatik_weg(datei: Path | None = None) -> str:
     """Weg der Limit-Automatik: `"alt"` (direkt an Codex) oder `"assistent"`; alles Unbekannte ergibt `"alt"`."""
     try:
-        roh = json.loads((datei or einstellungen_datei()).read_text(encoding="utf-8"))
+        roh = _einstellungen_laden(datei)
     except (OSError, ValueError):
         return STANDARD_WEG
     wert = roh.get("automatik_weg") if isinstance(roh, dict) else None
@@ -378,15 +358,7 @@ def automatik_weg_setzen(wert: str, datei: Path | None = None) -> None:
     """Weg atomar speichern; andere Felder bleiben erhalten. Ein ungültiger Wert wird nie wiederholt."""
     if not isinstance(wert, str) or wert not in AUTOMATIK_WEGE:
         raise ValueError(f"Automatik-Weg muss einer von {', '.join(AUTOMATIK_WEGE)} sein")
-    datei = datei or einstellungen_datei()
-    try:
-        roh = json.loads(datei.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        roh = {}
-    if not isinstance(roh, dict):
-        roh = {}
-    roh["automatik_weg"] = wert
-    _atomar_schreiben(datei, json.dumps(roh, ensure_ascii=False, indent=2))
+    _einstellung_setzen("automatik_weg", wert, datei)
 
 
 def kaskade_rueckweg_an(datei: Path | None = None) -> bool:

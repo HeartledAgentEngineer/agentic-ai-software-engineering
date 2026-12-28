@@ -344,6 +344,13 @@ def gebundene_chats_anzeige(
         else:
             zustand_text = "gebunden"
             zeit_text = ""
+        if werkzeug == "agy":
+            try:
+                from . import agy_senden
+                if agy_senden.chat_gruppe(kennungen[0]) == "claude":
+                    anzeige_name = "Antigravity (Claude)"
+            except Exception:  # noqa: BLE001
+                pass
         ergebnis.append((anzeige_name, zustand_text, zeit_text))
     return tuple(ergebnis)
 

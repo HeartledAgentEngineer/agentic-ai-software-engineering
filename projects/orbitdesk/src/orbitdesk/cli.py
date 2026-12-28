@@ -987,9 +987,11 @@ def _web_cli(args: argparse.Namespace) -> int:
     else:
         print("Hinweis: Token liegt in mobile-token.json (oder mit --token-anzeigen einmalig ausgeben).")
     import threading
-    from . import folge_dienst, hermes_kosten, leitwarte_verlauf, leitwarte_verwaltung, tablet_dienst
+    from . import claude_wecken, folge_dienst, hermes_kosten, leitwarte_verlauf, leitwarte_verwaltung, orbi_anstoss, tablet_dienst
     stop = threading.Event()
-    if port == mobile_server.STANDARD_PORT:      # Testserver mit eigenem Port öffnen keinen Zugang nach draußen
+    if port == mobile_server.STANDARD_PORT:      # Testserver mit eigenem Port öffnen keinen Zugang nach draußen und wecken keine Chats
+        threading.Thread(target=claude_wecken.beobachten, args=(stop,), daemon=True, name="Claude wecken").start()
+        threading.Thread(target=orbi_anstoss.beobachten, args=(stop,), daemon=True, name="Orbi Anstoß").start()
         threading.Thread(target=tablet_dienst.beobachten, args=(stop,), daemon=True, name="Tablet-Wächter").start()
     threading.Thread(target=folge_dienst.beobachten, args=(stop,), daemon=True, name="Folgestart").start()
     threading.Thread(target=hermes_kosten.preise_pflegen, args=(stop,), daemon=True, name="Hermes-Preise").start()

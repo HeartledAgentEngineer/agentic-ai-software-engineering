@@ -134,7 +134,7 @@ def test_ohne_auswahl_fliegt_nichts_und_ziehen_wirkt_erst_nach_dem_loslassen():
     js = leitwarte_ui.render_js()
     wahl = js[js.index("  function orbitZielAuswahl() {"):js.index("  szene3d = szene3dBauen();")]
     assert "return probe || null;" in wahl and "IN_ORBIT" not in wahl
-    bewegen = js[js.index('window.addEventListener("mousemove", function (e) {\n    var dpr'):js.index('window.addEventListener("click", function (e) {\n    if (e.target && e.target.closest && e.target.closest("#konsole')]
+    bewegen = js[js.index('window.addEventListener("mousemove", function (e) {\n    if (ziehWeg'):js.index('window.addEventListener("click", function (e) {\n    if (e.target && e.target.closest && e.target.closest("#konsole')]
     assert "orbitZielSetzen" not in bewegen
 
 

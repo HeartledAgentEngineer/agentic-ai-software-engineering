@@ -8,16 +8,17 @@ Teilt alle `tests/test_*.py`-Dateien eindeutig und vollständig auf vier Bereich
 
 Jede Testdatei landet deterministisch in genau einem Bereich (kein Doppeltest, kein Verlust).
 
-`--passend` (#440) führt vor dem Commit nur die zur Änderung passenden Tests aus; alles andere prüft GitHub vor dem Merge.
+`--passend` (#440, #605) ist der Kurztest vor dem Commit: Grundtest, geänderte Testdateien und die gleichnamigen Tests
+geänderter Module, höchstens zwei Minuten. Alles andere prüft GitHub vor dem Merge.
 """
 from __future__ import annotations
 
 import argparse
 import fnmatch
-import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 BEREICHE: tuple[str, ...] = ("uebersicht_github", "uebergaben", "quoten", "orbi")
@@ -151,32 +152,36 @@ def pruefen(tests_dir: Path | None = None) -> tuple[bool, list[str]]:
 
 
 GRUNDTEST = ("tests/test_grundtest.py", "tests/test_version_konsistenz.py")
-ZU_BREIT = 12   # mehr Testdateien nennen das Modul: Kernmodul, dann gehört die Breite nach GitHub
+KURZTEST_SEKUNDEN = 120   # danach beginnt kein weiterer Test mehr; ein laufender darf zu Ende laufen
+_kurztest = {"ende": float("inf"), "offen": 0}
 
 
-def passende(pfade: list[str], wurzel: Path) -> list[str] | None:
-    """Testdateien zu geänderten Pfaden (relativ zum Repo) samt Grundtest; None heißt: nicht bestimmbar, alles ausführen."""
+def passende(pfade: list[str], wurzel: Path) -> list[str]:
+    """Testdateien für den Kurztest zu geänderten Pfaden (relativ zum Repo): Grundtest, geänderte Tests, gleichnamige Tests."""
     vorne = f"02_Softwareentwicklung_IT/{wurzel.name}/"
-    tests = {f"tests/{p.name}": p for p in (wurzel / "tests").glob("test_*.py")}
-    gewaehlt = {t for t in GRUNDTEST if t in tests}
-    for roh in pfade:
-        if '"' in roh:
-            return None   # von git maskierter Pfad
-        if not roh.startswith(vorne) or not roh.endswith(".py"):
-            continue
-        pfad = roh[len(vorne):]
-        name = Path(pfad).stem
-        if pfad.startswith("tests/"):
-            if not Path(pfad).name.startswith("test_"):
-                return None   # conftest oder Hilfsdatei wirkt auf alle Tests
-            gewaehlt |= {pfad} & tests.keys()   # gelöschte Tests fallen weg
-            continue
-        direkt = {t for t in tests if t == f"tests/test_{name}.py" or t.startswith(f"tests/test_{name}_")}
-        nennt = {t for t, p in tests.items() if re.search(rf"\b{re.escape(name)}\b", p.read_text(encoding="utf-8"))}
-        if not direkt and not nennt:
-            return None
-        gewaehlt |= direkt | (nennt if len(nennt) <= ZU_BREIT else set())
-    return sorted(gewaehlt)
+    tests = sorted(f"tests/{p.name}" for p in (wurzel / "tests").glob("test_*.py"))
+    eigene = [p[len(vorne):] for p in pfade if p.startswith(vorne) and p.endswith(".py")]
+    namen = [Path(p).stem for p in eigene if not p.startswith("tests/")]
+    gleichnamig = [t for t in tests if any(t == f"tests/test_{n}.py" or t.startswith(f"tests/test_{n}_") for n in namen)]
+    # Reihenfolge zählt: Läuft die Zeit ab, fallen zuerst die nur verwandten Tests weg.
+    return list(dict.fromkeys(t for t in (*GRUNDTEST, *eigene, *gleichnamig) if t in tests))
+
+
+# Die folgenden Hooks wirken nur, wenn der Kurztest diese Datei mit `-p scripts.testbereiche` als pytest-Erweiterung lädt.
+def pytest_configure(config) -> None:
+    _kurztest.update(ende=time.monotonic() + KURZTEST_SEKUNDEN, offen=0)
+
+
+def pytest_runtest_setup(item) -> None:
+    if time.monotonic() > _kurztest["ende"] and f"tests/{item.path.name}" not in GRUNDTEST:      # der Grundtest läuft immer
+        import pytest
+        _kurztest["offen"] += 1
+        pytest.skip("Zeitgrenze des Kurztests, prüft GitHub")
+
+
+def pytest_terminal_summary(terminalreporter) -> None:
+    if _kurztest["offen"]:
+        terminalreporter.write_line(f"Zeitgrenze erreicht: {_kurztest['offen']} ausgewählte Tests übernimmt GitHub.")
 
 
 def alle_nebeneinander(befehle: dict[str, list[str]], wurzel: Path) -> int:
@@ -206,11 +211,13 @@ def main(argv: list[str] | None = None) -> int:
     gruppe.add_argument("--liste", choices=BEREICHE, help="Testdateien eines Bereichs ausgeben.")
     gruppe.add_argument("--run", choices=BEREICHE, help="Pytest für einen Bereich ausführen.")
     gruppe.add_argument("--passend", action="store_true",
-                        help="Nur Tests zu den geänderten Pfaden (einer je Zeile auf der Standardeingabe) und den Grundtest ausführen.")
+                        help="Kurztest zu den geänderten Pfaden (einer je Zeile auf der Standardeingabe) ausführen, höchstens zwei Minuten.")
     gruppe.add_argument("--alle", action="store_true", help="Alle Bereiche gleichzeitig ausführen.")
     parser.add_argument("pytest_args", nargs="*", help="Zusätzliche Argumente für pytest (nach --).")
     args = parser.parse_args(argv)
 
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     wurzel = projekt_wurzel()
     gruppen = aufteilen(wurzel / "tests")
 
@@ -235,17 +242,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.passend:
         roh = sys.stdin.buffer.read().decode("utf-8", "replace")
         dateien = passende([z.strip() for z in roh.splitlines() if z.strip()], wurzel)
-        umfang = "alle" if dateien is None else str(len(dateien))
-        print(f"Testdateien: {umfang} von {sum(len(v) for v in gruppen.values())}. Den vollen Lauf macht GitHub vor dem Merge.", flush=True)
-        if dateien is not None:
-            return subprocess.run([sys.executable, "-m", "pytest", "-q", *dateien, *extra], cwd=wurzel, check=False).returncode
-    if args.alle or args.passend:
+        gesamt = sum(len(v) for v in gruppen.values())
+        print(f"Kurztest: {len(dateien)} von {gesamt} Testdateien. Die volle Suite, auch die übrigen {gesamt - len(dateien)}, "
+              "prüft GitHub vor dem Merge.", flush=True)
+        return subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "scripts.testbereiche", "-m", "not nur_github",
+                               *dateien, *extra], cwd=wurzel, check=False).returncode
+    if args.alle:
         ok, fehler = pruefen(wurzel / "tests")
         if not ok:
             print("\n".join(f"FEHLER: {m}" for m in fehler), file=sys.stderr)
             return 1
-        if hasattr(sys.stdout, "reconfigure"):
-            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
         # ohne gemeinsamen pytest-Zwischenspeicher: vier Läufe schrieben sonst in dieselben Dateien
         return alle_nebeneinander({b: [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *gruppen[b], *extra]
                                    for b in BEREICHE}, wurzel)

@@ -1,6 +1,7 @@
 """Reihenfolge der Projekte, eingeklappte Projekte und die Grenze für gleichzeitige Arbeit (#200).
 
-Nur Anzeige und Startsperre: Sortieren und Einklappen startet nichts und stoppt nichts. Gespeichert wird lokal neben
+Sortieren und Einklappen startet nichts und stoppt nichts. Der Schalter `weiter` gibt frei, dass nach einem Merge die
+nächste Aufgabe des Projekts von allein startet (`folge_dienst`). Gespeichert wird lokal neben
 der Reihenfolge der Aufgaben (`issue_reihenfolge`), GitHub bleibt unverändert.
 """
 from __future__ import annotations
@@ -11,7 +12,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from . import issue_reihenfolge as ir, leitwarte_bindung as bindung
+from . import chat_inspektor, issue_reihenfolge as ir, leitwarte_bindung as bindung
 
 SCHEMA = ("CREATE TABLE IF NOT EXISTS projektfolge (projekt TEXT PRIMARY KEY, position INTEGER, zu INTEGER NOT NULL DEFAULT 0)",
           "CREATE TABLE IF NOT EXISTS projektgrenze (id INTEGER PRIMARY KEY CHECK (id = 1), anzahl INTEGER)")
@@ -36,7 +37,7 @@ def _freigaben(tabelle: str) -> dict[str, str]:
     with closing(sqlite3.connect(ir.PFAD)) as db:
         if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (tabelle,)).fetchone():
             return {}
-        return dict(db.execute(f"SELECT projekt,seit FROM {tabelle}"))
+        return {bindung.chat_projekt(p): seit for p, seit in db.execute(f"SELECT projekt,seit FROM {tabelle}")}
 
 
 def weiter() -> dict[str, str]:
@@ -50,7 +51,7 @@ def landen() -> dict[str, str]:
 
 
 def _freigabe_setzen(tabelle: str, projekt: str, an: bool) -> str:
-    name = bindung.projekt(projekt)
+    name = bindung.chat_projekt(projekt)      # #594: Merges und Aufgaben gehören zum Projekt, auch wenn der Chat anders heißt
     if not MUSTER.fullmatch(name):
         raise ValueError("Projekt ist ungültig.")
     ir.PFAD.parent.mkdir(parents=True, exist_ok=True)
@@ -60,7 +61,9 @@ def _freigabe_setzen(tabelle: str, projekt: str, an: bool) -> str:
             db.execute(f"INSERT OR IGNORE INTO {tabelle} VALUES (?,?)",
                        (name, datetime.now(timezone.utc).isoformat(timespec="seconds")))
         else:
-            db.execute(f"DELETE FROM {tabelle} WHERE projekt=?", (name,))
+            for (alt,) in list(db.execute(f"SELECT projekt FROM {tabelle}")):
+                if bindung.chat_projekt(alt) == name:
+                    db.execute(f"DELETE FROM {tabelle} WHERE projekt=?", (alt,))
     return name
 
 
@@ -121,7 +124,7 @@ def _einsortieren(alt: list[str], neu: list[str]) -> list[str]:
 
 
 def aendern(anfrage: dict[str, Any]) -> None:
-    """Genau eine Änderung: `folge` (Liste), `projekt` mit `zu` (an/aus) oder `grenze`."""
+    """Genau eine Änderung: `folge` (Liste), `projekt` mit `zu` oder `weiter` (an/aus) oder `grenze`."""
     if not isinstance(anfrage, dict) or len(set(anfrage) & {"folge", "projekt", "grenze"}) != 1:
         raise ValueError("Genau eine Änderung angeben: Reihenfolge, Projekt oder Grenze.")
     folge, projekt, grenze = anfrage.get("folge"), anfrage.get("projekt"), anfrage.get("grenze")
@@ -131,8 +134,14 @@ def aendern(anfrage: dict[str, Any]) -> None:
             raise ValueError("Reihenfolge der Projekte ist ungültig.")
     elif "projekt" in anfrage:
         name = bindung.projekt(projekt) if isinstance(projekt, str) else ""
-        if not MUSTER.fullmatch(name) or not isinstance(anfrage.get("zu"), bool):
+        felder = set(anfrage) & {"zu", "weiter"}
+        if not MUSTER.fullmatch(name) or len(felder) != 1 or not isinstance(anfrage[next(iter(felder))], bool):
             raise ValueError("Projekt und an/aus erforderlich.")
+        if "weiter" in anfrage:
+            if chat_inspektor.ist_sensibles_thema(name):
+                raise ValueError("Dieses Projekt startet nie von allein.")
+            weiter_setzen(name, anfrage["weiter"])
+            return
     elif isinstance(grenze, bool) or grenze not in GRENZEN:
         raise ValueError(f"Die Grenze liegt zwischen {GRENZEN[0]} und {GRENZEN[-1]} Projekten.")
     ir.PFAD.parent.mkdir(parents=True, exist_ok=True)

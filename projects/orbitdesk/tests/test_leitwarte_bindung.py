@@ -55,11 +55,11 @@ def test_start_gesperrt_bis_aufraeumen_anderes_projekt_bleibt_frei(monkeypatch):
     def vorschlag(*args):
         return {"wartet": True}
     for nummer in [17, 18]:
-        with pytest.raises(lo.FrageFehler, match="gerade in Arbeit"):
+        with pytest.raises(lo.FrageFehler, match="in Arbeit"):
             lo.starten(nummer, "auto", board=b, vorschlagen_fn=lambda *a: pytest.fail("Doppelstart"))
     assert lo.starten(19, "auto", board=b, vorschlagen_fn=vorschlag)["wartet"]
     b.update(aktivitaet=[], prs=[], gelandet=b["prs"])
-    with pytest.raises(lo.FrageFehler, match="gerade in Arbeit"):
+    with pytest.raises(lo.FrageFehler, match="in Arbeit"):
         lo.starten(18, "auto", board=b, vorschlagen_fn=vorschlag)
     b["worktrees"] = [dict(name="wt-orbitdesk", branch="", projekt="")]
     assert lo.starten(18, "auto", board=b, vorschlagen_fn=vorschlag)["wartet"]

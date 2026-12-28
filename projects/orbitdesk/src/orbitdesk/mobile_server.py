@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-from . import anzeige, beschreibung, chat_inspektor, chat_mitlesen, entscheidungen, hermes_kosten, issue_aktionen, kaskade, leitwarte_aktivitaet, leitwarte_anruf, leitwarte_daten, leitwarte_orbi, leitwarte_start, leitwarte_steuerung, leitwarte_ui, leitwarte_verwaltung, mcp_server, orbi_brain, orbi_proaktiv, mobile_ui, orbi_sortierer, programmsymbol, signale, terminal_backend, uebersicht_modell as um, zustand
+from . import anzeige, beschreibung, chat_inspektor, chat_mitlesen, entscheidungen, hermes_kosten, issue_aktionen, kaskade, klartext, leitwarte_aktivitaet, leitwarte_anruf, leitwarte_daten, leitwarte_orbi, leitwarte_start, leitwarte_steuerung, leitwarte_ui, leitwarte_verwaltung, mcp_server, orbi_brain, orbi_proaktiv, mobile_ui, orbi_sortierer, programmsymbol, signale, terminal_backend, uebersicht_modell as um, zustand
 
 STANDARD_HOST = "127.0.0.1"
 STANDARD_PORT = 8765
@@ -309,7 +309,9 @@ class OrbitDeskWebServer(ThreadingHTTPServer):
         self.signale = None if board_fn else Signale(
             self.board_fn, baeume=lambda: leitwarte_daten._filtern(
                 leitwarte_daten.worktrees_lesen(leitwarte_daten.repo_wurzel()))[0],
-            erkannt=lambda: self.erkannt_vorhalter.ohne_warten().get("liste", []))
+            erkannt=lambda: self.erkannt_vorhalter.ohne_warten().get("liste", []),
+            technik=lambda: self.erkannt_vorhalter.ohne_warten().get("technik", []),
+            kandidaten=lambda: self.erkannt_vorhalter.ohne_warten().get("kandidaten", []))
         self.orbi_frage_fn = orbi_frage_fn or (lambda text, *vorschlag: leitwarte_orbi.frage(text, *vorschlag, board_fn=self.orbi_stand))
         if orbi_frage_fn is None:
             # #201: Orbi bekommt den belegten Zustand aus dem vorgehaltenen Board.
@@ -359,20 +361,26 @@ class OrbitDeskWebServer(ThreadingHTTPServer):
 
     def leitwartenstand(self) -> dict:
         """Ein Lesepfad für Issue-Karten, Chat und Live-Anruf."""
-        from . import folgestart, issue_reihenfolge, landung, projekt_folge, weiter_wenn_frei, zusammenhang
+        from . import claude_wecken, codex_ziel, folgestart, issue_reihenfolge, landung, orbi_anstoss, projekt_folge, weiter_wenn_frei, zusammenhang
         board = self.signale.board() if getattr(self, "signale", None) else self.board_fn()
         if (board.get("stand_alter_s") or 0) > 60 and board.get("belegungen"):
             from .leitwarte_bindung import belegungen
             board = dict(board, belegungen=belegungen(board))
         try:
             if auftraege := folgestart.status():
-                board = dict(board, folgestarts=auftraege)
+                board = dict(board, folgestarts=klartext.ergaenzen(folgestart.anreichern(auftraege, board)))
+            if wartende := claude_wecken.wartende():
+                board = dict(board, chat_wartet=klartext.ergaenzen(wartende))
+            if anstoesse := orbi_anstoss.status():
+                board = dict(board, anstoesse=anstoesse)
+            if ziele := codex_ziel.status():
+                board = dict(board, codexziele=ziele)
             if landungen := landung.status():
-                board = dict(board, landungen=landungen)
+                board = dict(board, landungen=klartext.ergaenzen(landungen))
             if warten := weiter_wenn_frei.status():
-                board = dict(board, weiterfrei=warten)
+                board = dict(board, weiterfrei=klartext.ergaenzen(warten))
             if uebergaben := zusammenhang.stufen(board):
-                board = dict(board, uebergaben=uebergaben)
+                board = dict(board, uebergaben=klartext.ergaenzen(uebergaben))
             folge = issue_reihenfolge.lesen(board)
             if folge:
                 board = dict(board, reihenfolge=folge)
@@ -381,7 +389,8 @@ class OrbitDeskWebServer(ThreadingHTTPServer):
             board = dict(board, fehler=[*(board.get("fehler") or []), "Reihenfolge nicht verfügbar"])
         if "issues" in board:
             from .leitwarte_bindung import issue_stand
-            board = dict(board, issue_stand=issue_stand(board))
+            from .leitwarte_technik import karten_sperren
+            board = dict(board, issue_stand=karten_sperren(issue_stand(board), board.get("technik") or {}))
         return board
 
 
@@ -809,6 +818,52 @@ class _OrbitDeskHandler(BaseHTTPRequestHandler):
             self._sende_json(HTTPStatus.FORBIDDEN, {"fehler": "Origin/Referer nicht erlaubt."})
             return
 
+        if pfad == "/api/auftrag/chat":
+            if not self._vom_pc():
+                self._sende_json(HTTPStatus.FORBIDDEN, {"fehler": "Zuordnung nur am PC."})
+                return
+            body, err_code, err_msg = self._json_body_lesen()
+            if err_code is not None or not isinstance(body, dict):
+                self._sende_json(err_code or HTTPStatus.BAD_REQUEST, {"fehler": err_msg or "Ungültige Eingabe."})
+                return
+            if not self.server.signale:
+                self._sende_json(HTTPStatus.SERVICE_UNAVAILABLE, {"fehler": "Signal nicht verfügbar."})
+                return
+            from . import auftrag_chat
+            try:
+                antwort = self.server.signale.auftrag_chat_setzen(body)
+            except auftrag_chat.AuftragChatFehler as fehler:
+                self._sende_json(HTTPStatus.CONFLICT, {"fehler": str(fehler)})
+                return
+            except Exception:
+                self._sende_json(HTTPStatus.SERVICE_UNAVAILABLE, {"fehler": "Zuordnung gerade nicht möglich."})
+                return
+            self._sende_json(HTTPStatus.OK, antwort)
+            return
+        if pfad == "/api/auftrag/chat/oeffnen":
+            if not self._vom_pc():
+                self._sende_json(HTTPStatus.FORBIDDEN, {"fehler": "Originalchat nur am PC öffnen."})
+                return
+            body, err_code, err_msg = self._json_body_lesen()
+            if err_code is not None or not isinstance(body, dict):
+                self._sende_json(err_code or HTTPStatus.BAD_REQUEST, {"fehler": err_msg or "Ungültige Eingabe."})
+                return
+            from . import auftrag_chat
+            try:
+                baeume = leitwarte_daten.worktrees_lesen(leitwarte_daten.repo_wurzel(), lokal=True)
+                programm, sitzung_uuid, arbeits_pfad = auftrag_chat.original_chat_sitzung(body.get("ziel"), baeume)
+                sitzung_id = terminal_backend.starte(programm, umgebung=dict(os.environ), resume=sitzung_uuid, cwd=arbeits_pfad)
+            except auftrag_chat.AuftragChatFehler as fehler:
+                self._sende_json(HTTPStatus.CONFLICT, {"fehler": str(fehler)})
+                return
+            except terminal_backend.TerminalFehler as fehler:
+                self._sende_json(HTTPStatus.BAD_REQUEST, {"fehler": str(fehler)})
+                return
+            except Exception:
+                self._sende_json(HTTPStatus.SERVICE_UNAVAILABLE, {"fehler": "Originalchat ließ sich nicht öffnen."})
+                return
+            self._sende_json(HTTPStatus.OK, {"id": sitzung_id, "programm": programm})
+            return
         if pfad == "/api/anzeige/chat":
             if not self._vom_pc():
                 self._sende_json(HTTPStatus.FORBIDDEN, {"fehler": "Zuordnung nur am PC."})
@@ -1146,6 +1201,24 @@ class _OrbitDeskHandler(BaseHTTPRequestHandler):
             self._sende_json(HTTPStatus.OK, antwort)
             return
 
+        if pfad == "/api/orbi/diktat":   # #525: Aufnahme -> Text. Nichts wird gespeichert, nichts an Orbi gesendet
+            from . import orbi_diktat
+            laenge = self.headers.get("Content-Length") or ""
+            if (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower() != "audio/wav":
+                self._sende_json(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, {"fehler": "Content-Type muss audio/wav sein."})
+                return
+            if not (laenge.isascii() and laenge.isdigit()) or int(laenge) > orbi_diktat.MAX_BYTES:
+                self.close_connection = True
+                self._sende_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"fehler": f"Höchstens {orbi_diktat.HOECHSTENS_S} Sekunden am Stück."})
+                return
+            self._inhalt_gelesen = True
+            try:
+                self._sende_json(HTTPStatus.OK, {"text": orbi_diktat.umwandeln(self.rfile.read(int(laenge)))})
+            except orbi_diktat.DiktatFehler as fehler:
+                self._sende_json(fehler.status, {"fehler": str(fehler)})
+            except Exception:  # noqa: BLE001 - saubere Antwort statt Verbindungsabbruch
+                self._sende_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"fehler": "Die Aufnahme ließ sich nicht umwandeln."})
+            return
         if pfad == "/api/orbi/frage":
             body, err_code, err_msg = self._json_body_lesen()
             if err_code is not None or body is None:

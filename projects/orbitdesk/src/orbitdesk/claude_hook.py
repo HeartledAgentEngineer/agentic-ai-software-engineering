@@ -1,7 +1,7 @@
 """Claude-Empfang per Hook (P3a, v0.5.0): `python -m orbitdesk.claude_hook`.
 
 Claude Code ruft das Modul als Command-Hook auf und gibt das Ereignis als JSON auf stdin (höchstens 1 MB
-werden gelesen; ausgewertet werden nur `hook_event_name`, `session_id` und `stop_hook_active`, nichts sonst – auch
+werden gelesen; ausgewertet werden nur `hook_event_name`, `session_id`, `stop_hook_active` und `error`, nichts sonst – auch
 `cwd` nicht).
 
 * `UserPromptSubmit`, `PostToolUse`: Status `arbeitet` melden (`status.py`, gedrosselt), dann die Nachrichten
@@ -13,6 +13,8 @@ werden gelesen; ausgewertet werden nur `hook_event_name`, `session_id` und `stop
   ein **Auftrag** vor und ist `stop_hook_active` nicht `true`, steht auf stdout `{"decision": "block", "reason":
   <Text>}` – Claude arbeitet dann sofort am Auftrag weiter, statt bis zur nächsten Nutzernachricht zu ruhen; der
   Status bleibt `arbeitet`. `stop_hook_active` verhindert eine Schleife.
+* `StopFailure` mit `error` = `rate_limit` (#545): Status `ruht` mit Ereignis `LimitErreicht`. Mehr nicht: Die Leiste misst
+  daraufhin sofort nach, und erst die Messung entscheidet über einen Wechsel. Der Fehlertext wird nicht gelesen.
 * `SessionStart`: den Weckpfad `wake.json` der Sitzung über `watchPaths` anmelden.
 * `CwdChanged`: denselben Weckpfad neu anmelden, nichts zustellen. Claude Code verwirft die `watchPaths` bei jedem
   Verzeichniswechsel; ohne Neuanmeldung startet `FileChanged` danach nicht mehr (#323).
@@ -123,6 +125,13 @@ def verarbeiten(eingabe: bytes, jetzt: datetime | None = None,
                 paket = chat_nachricht.claude_watch_registrieren(eingabe)
             if paket is not None:
                 (ausgabe or _ausgeben)(json.dumps(paket, ensure_ascii=True))
+            return None
+        if event == "StopFailure":
+            from . import modi, status
+            roh = json.loads(eingabe.decode("utf-8"))
+            sitzung = roh.get("session_id")
+            if roh.get("error") == "rate_limit" and isinstance(sitzung, str) and modi.VORGANG_ID_MUSTER.fullmatch(sitzung):
+                status.schreiben(WERKZEUG, sitzung, status.RUHT, status.LIMIT_EREIGNIS, jetzt)
             return None
         if event == "CwdChanged":
             from . import chat_nachricht

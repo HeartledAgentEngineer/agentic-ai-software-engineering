@@ -17,17 +17,17 @@ import threading
 from dataclasses import asdict
 from typing import Any, Callable
 
-from . import anzeige, assistent, assistent_vorgaenge, chat_inspektor, kaskade, leiste_auftrag, modelle, modi, paare
+from . import anzeige, assistent, assistent_vorgaenge, chat_inspektor, codex_ziel, kaskade, leiste_auftrag, modelle, modi, orbi_anstoss, paare
 from . import leitwarte_verwaltung as verwaltung, matrix_konfiguration, projekt_folge, rueckgabe, tablet_dienst, tablet_zugang, wechsel
 from . import weiter_wenn_frei, zustand
-from .leitwarte_bindung import projekt
+from .leitwarte_bindung import chat_projekt, projekt
 from . import uebersicht_modell as um
 
 ARTEN = ("automatik", "rueckweg", "chat_zusammenhang", "weiter_frei", "schwelle", "alle", "master", "ausfuehrer", "pruefer", "auto", "arbeitsweise",
          "weg", "modell", "fortsetzen", "thema_anlegen",
-         "standard_master", "anmelden", "modelle", "beenden", "weiter", "landen", "programme",
+         "standard_master", "anmelden", "modelle", "beenden", "weiter", "anstoss", "zielstart", "zielweiter", "landen", "programme",
          *tablet_dienst.ARTEN, *verwaltung.ARTEN)
-THEMEN_ARTEN = ("weiter_frei", "master", "ausfuehrer", "pruefer", "auto", "arbeitsweise", "modell", "weiter", "landen", "programme",
+THEMEN_ARTEN = ("weiter_frei", "master", "ausfuehrer", "pruefer", "auto", "arbeitsweise", "modell", "weiter", "anstoss", "zielstart", "zielweiter", "landen", "programme",
                 *verwaltung.THEMEN_ARTEN)
 ALLE_WERTE = ("kontingent", "zurueck")
 OHNE_FRAGE = ("anmelden", "modelle", *verwaltung.OHNE_FRAGE)       # ändert nichts an der Arbeit: ein Klick genügt
@@ -79,9 +79,9 @@ def stand(aufnehmen: Callable[[], um.Uebersicht] = um.aufnehmen,
     """Schaltzustand für das Glaspult (nur lesen)."""
     snap = aufnehmen()
     try:
-        weiter, landen = projekt_folge.weiter(), projekt_folge.landen()
+        weiter, landen, ohne_anstoss, ohne_ziel = projekt_folge.weiter(), projekt_folge.landen(), orbi_anstoss.aus(), codex_ziel.aus()
     except projekt_folge.sqlite3.Error:
-        weiter = landen = None        # nicht lesbar: die Oberfläche zeigt den Schalter dann nicht
+        weiter = landen = ohne_anstoss = ohne_ziel = None        # nicht lesbar: die Oberfläche zeigt den Schalter dann nicht
     try:
         aussicht = {t: asdict(a) for t, a in aussicht_fn().items()}
     except Exception:  # noqa: BLE001 - nicht prüfbar: die Oberfläche sagt das, statt etwas zu versprechen
@@ -119,8 +119,11 @@ def stand(aufnehmen: Callable[[], um.Uebersicht] = um.aufnehmen,
             "auto": t.auto, "auto_zustand": t.auto_zustand, "paar_aktiv": t.paar_aktiv,
             "aussicht": aussicht.get(t.thema),
             "arbeitsweise": t.arbeitsweise, "wartet_auf": t.wartet_auf, "aktivitaet": t.aktivitaet,
-            "weiter": None if weiter is None or chat_inspektor.ist_sensibles_thema(t.thema) else projekt(t.thema) in weiter,
-            "landen": None if landen is None or chat_inspektor.ist_sensibles_thema(t.thema) else projekt(t.thema) in landen,
+            "weiter": None if weiter is None or chat_inspektor.ist_sensibles_thema(t.thema) else chat_projekt(t.thema) in weiter,
+            # Nur wo die nächste Aufgabe von allein startet, soll der Chat auch ohne Nutzer weiterarbeiten.
+            "anstoss": None if not weiter or ohne_anstoss is None or chat_projekt(t.thema) not in weiter else chat_projekt(t.thema) not in ohne_anstoss,
+            "zielweiter": None if not weiter or ohne_ziel is None or chat_projekt(t.thema) not in weiter else chat_projekt(t.thema) not in ohne_ziel,
+            "landen": None if landen is None or chat_inspektor.ist_sensibles_thema(t.thema) else chat_projekt(t.thema) in landen,
             "programme": list(matrix_konfiguration.kaskade_reihenfolge(t.thema)),
             **_modelle(t, snap),
         } for t in snap.themen],
@@ -272,6 +275,28 @@ def _weiter_aktion(thema: str, wert: Any) -> um.Aktion:
     return um.Aktion("Nächste Aufgabe starten", frage, lauf)
 
 
+def _anstoss_aktion(thema: str, wert: Any) -> um.Aktion:
+    if not isinstance(wert, bool):
+        raise SteuerFehler("Orbi antwortet: Wert an/aus (true/false) erforderlich.")
+    if chat_inspektor.ist_sensibles_thema(thema):
+        raise SteuerFehler("In diesem Projekt antwortet Orbi nie für dich.")
+    if wert:
+        frage = (f"{thema}: Soll Orbi antworten, wenn der Chat stehen bleibt?\n\nSteht der Chat eine Minute still, obwohl noch Arbeit offen ist, "
+                 "beantwortet Orbi seine Frage an deiner Stelle oder stößt ihn an. Das verbraucht Kontingent. Bei Löschen, Geld, "
+                 "Zugangsdaten, Veröffentlichen, persönlichen Daten, SPS und Regeln fragt er dich.")
+    else:
+        frage = f"{thema}: Orbi nicht mehr antworten lassen?\n\nBleibt der Chat mit einer Frage stehen, wartet er dann auf dich."
+
+    def lauf() -> um.Ergebnis:
+        try:
+            orbi_anstoss.schalten(thema, wert)
+        except (OSError, ValueError, projekt_folge.sqlite3.Error):
+            return um.Ergebnis(False, f"{thema}: nicht gespeichert.")
+        return um.Ergebnis(True, f"{thema}: " + ("Orbi hält den Chat ab jetzt in Gang." if wert else "Orbi antwortet hier nicht mehr für dich."))
+
+    return um.Aktion("Orbi antwortet für dich", frage, lauf)
+
+
 def _zusammenhang_aktion(wert: Any) -> um.Aktion:
     """#279: Darf bei einer Übergabe Text aus dem alten Chat mitgehen? Vorgabe ist nein."""
     if not isinstance(wert, bool):
@@ -345,6 +370,42 @@ def _weiter_frei_aktion(repo: Any, thema: str, wert: Any) -> um.Aktion:
         return um.Ergebnis(True, f"{thema}: Der Chat wird geweckt, sobald {name} frei ist.")
 
     return um.Aktion("Weiter, sobald frei", frage, lauf)
+
+
+def _ziel_aktion(repo: Any, thema: str) -> um.Aktion:
+    """#593: Ein Codex-Ziel fortsetzen, das am Limit stehen geblieben ist."""
+    if chat_inspektor.ist_sensibles_thema(thema):
+        raise SteuerFehler("Für dieses Projekt weckt OrbitDesk nie einen Chat.")
+    frage = (f"{thema}: Codex-Ziel fortsetzen?\n\nCodex arbeitet dann von selbst weiter, bis das Ziel erreicht ist, und verbraucht "
+             "Kontingent. Der Text des Ziels bleibt gleich.")
+
+    def lauf() -> um.Ergebnis:
+        try:
+            return um.Ergebnis(True, f"{thema}: {codex_ziel.fortsetzen(repo, thema, vom_nutzer=True)}.")
+        except codex_ziel.fs.Warten as grund:
+            return um.Ergebnis(False, f"{thema}: {grund}.")
+        except (OSError, codex_ziel.codex_messen.MessFehler, projekt_folge.sqlite3.Error):
+            return um.Ergebnis(False, f"{thema}: Codex hat nicht geantwortet.")
+
+    return um.Aktion("Ziel fortsetzen", frage, lauf)
+
+
+def _zielweiter_aktion(thema: str, wert: Any) -> um.Aktion:
+    if not isinstance(wert, bool):
+        raise SteuerFehler("Codex-Ziel fortsetzen: Wert an/aus (true/false) erforderlich.")
+    if chat_inspektor.ist_sensibles_thema(thema):
+        raise SteuerFehler("Für dieses Projekt weckt OrbitDesk nie einen Chat.")
+    frage = (f"{thema}: Codex-Ziel nach einem Limit selbst fortsetzen?\n\nIst Codex wieder frei und führt es das Projekt noch, macht es von "
+             "allein am Ziel weiter. Das verbraucht Kontingent.") if wert else f"{thema}: Codex-Ziel nach einem Limit nicht mehr selbst fortsetzen?"
+
+    def lauf() -> um.Ergebnis:
+        try:
+            codex_ziel.schalten(thema, wert)
+        except (OSError, ValueError, projekt_folge.sqlite3.Error):
+            return um.Ergebnis(False, f"{thema}: nicht gespeichert.")
+        return um.Ergebnis(True, f"{thema}: " + ("Das Ziel läuft nach dem Limit von allein weiter." if wert else "Das Ziel wartet nach dem Limit auf dich."))
+
+    return um.Aktion("Codex-Ziel nach dem Limit", frage, lauf)
 
 
 def _landen_aktion(thema: str, wert: Any) -> um.Aktion:
@@ -447,6 +508,12 @@ def _aktion(snap: um.Uebersicht, art: Any, thema: Any, wert: Any) -> um.Aktion:
             return _zusammenhang_aktion(wert)
         if art == "weiter_frei":
             return _weiter_frei_aktion(snap.repo, thema, wert)
+        if art == "anstoss":
+            return _anstoss_aktion(thema, wert)
+        if art == "zielstart":
+            return _ziel_aktion(snap.repo, thema)
+        if art == "zielweiter":
+            return _zielweiter_aktion(thema, wert)
         if art == "landen":
             return _landen_aktion(thema, wert)
         if art == "programme":

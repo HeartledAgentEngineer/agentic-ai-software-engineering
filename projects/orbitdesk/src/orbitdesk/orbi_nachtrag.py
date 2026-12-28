@@ -64,10 +64,10 @@ def _inhalt(text: str) -> bytes:
 
 def versandstand(ok: bool, status: str) -> dict:
     if ok and status == "zugestellt":
-        return {"status": "zugestellt", "meldung": "Im Zielchat zugestellt."}
+        return {"status": "zugestellt", "meldung": "Die Nachricht ist im Chat angekommen."}
     if ok and status in ("eingereiht", "wartet_auf_sitzungsaktivitaet"):
-        return {"status": "wartet", "meldung": "Wartet auf den Zielchat. Zustellung noch offen."}
-    return {"status": "unklar", "meldung": "Zustellung unklar. Bitte vor einem neuen Versuch den Zielchat prüfen."}
+        return {"status": "wartet", "meldung": "Die Nachricht liegt für den Chat bereit. Er hat sie noch nicht gelesen."}
+    return {"status": "unklar", "meldung": "Ob die Nachricht ankam, ist unklar. Sieh bitte erst im Chat nach, bevor du sie noch einmal schickst."}
 
 
 class Nachtraege:
@@ -151,10 +151,10 @@ class Nachtraege:
             except OSError:
                 raise Gesperrt("Rückmeldung derzeit nicht lesbar.") from None
             meldung = {
-                "wartet": "Wartet auf den Zielchat.",
-                "unklar": "Zustellung unklar. Zielchat vor erneutem Versand prüfen.",
+                "wartet": "Die Nachricht liegt für den Chat bereit. Er hat sie noch nicht gelesen.",
+                "unklar": "Ob die Nachricht ankam, ist unklar. Sieh bitte erst im Chat nach, bevor du sie noch einmal schickst.",
                 "zugestellt": "Zugestellt. Bestätigung steht aus.",
-                "bestaetigt": "Vom Zielchat bestätigt. Umsetzung steht aus.",
-                "umgesetzt": "Zielchat meldet Umsetzung. Tests und Merge separat prüfen.",
+                "bestaetigt": "Der Chat hat die Nachricht gelesen. Umgesetzt ist sie noch nicht.",
+                "umgesetzt": "Der Chat meldet, dass er es umgesetzt hat. Geprüft und gelandet ist es damit noch nicht.",
             }[b.status]
             return dict(status=b.status, zeit=b.zeit, meldung=meldung)

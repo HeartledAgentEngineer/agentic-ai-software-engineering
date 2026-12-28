@@ -17,7 +17,7 @@ import hashlib
 import json
 import time
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
@@ -65,6 +65,17 @@ class HarnessStand:
     grund: str = ""
     max_prozent: float | None = None
     reset: datetime | None = None
+    gruppe: str = ""           # nur `agy` (#547): Kontingent, mit dem es weiterginge ("gemini" | "claude")
+    neuer_chat: bool = False   # nur `agy`: Der verbundene Chat ist voll, frei ist nur ein neuer mit der anderen Gruppe
+
+
+# #547: getrennt gezählte Kontingente von Antigravity
+AGY_FENSTER = {"gemini": ("Gemini 5h", "Gemini Woche"), "claude": ("GPT/Claude 5h", "GPT/Claude Woche")}
+
+
+def _voll(stand: HarnessStand | None) -> bool:
+    """Kann der verbundene Chat dieses Programms gerade nicht weiterarbeiten?"""
+    return stand is not None and (stand.zustand == LIMIT or stand.neuer_chat)
 
 
 @dataclass(frozen=True)
@@ -88,6 +99,7 @@ class KaskadeKandidat:
     kontingent_behalten: bool = True
     blocker: str | None = None
     vorbesitzer_limit: bool = False    # 2a: Besitzer war beim Ermitteln im Limit (Ausnahme „toter Vorbesitzer“ prüfbar)
+    agy_gruppe: str = ""               # nur Ziel `agy`: Kontingent, aus dem der Zielchat laufen muss (#547)
 
 
 @dataclass(frozen=True)
@@ -196,6 +208,21 @@ def vorhandene_ziele(
     return ergebnis
 
 
+AGY_NAME = {"gemini": "Gemini", "claude": "Claude"}
+
+
+def _agy_gruppe(k: signale.Kontingent, gruppe: str, schwelle: int) -> HarnessStand:
+    """Stand eines der beiden Antigravity-Kontingente. #373: 5h und Woche müssen gemessen sein, sonst springt niemand blind um."""
+    f5, fw = (k.fenster_nach_name(name) for name in AGY_FENSTER[gruppe])
+    if any(f is None or f.prozent is None or f.zurueckgesetzt for f in (f5, fw)):
+        return HarnessStand("agy", UNBEKANNT, "Antigravity-Quoten unvollständig oder zurückgesetzt", gruppe=gruppe)
+    max_p = max(float(f5.prozent), float(fw.prozent))
+    for fenster in (fw, f5):
+        if fenster.prozent >= schwelle:
+            return HarnessStand("agy", LIMIT, f"Antigravity {fenster.name} >= {schwelle} %", max_p, fenster.reset, gruppe)
+    return HarnessStand("agy", FREI, "frei", max_p, fw.reset or f5.reset, gruppe)
+
+
 def harness_verfuegbarkeit(
     harness: str,
     *,
@@ -211,8 +238,13 @@ def harness_verfuegbarkeit(
     hermes_budget_stopp: bool | None = None,
     ordner: Path | None = None,
     zuordnung: Mapping[str, str] | None = None,
+    agy_gruppen: bool = False,
 ) -> HarnessStand:
-    """Prüft die Verfügbarkeit eines einzelnen Harnesses fail-closed (`FREI` | `LIMIT` | `UNBEKANNT`)."""
+    """Prüft die Verfügbarkeit eines einzelnen Harnesses fail-closed (`FREI` | `LIMIT` | `UNBEKANNT`).
+
+    Bei `agy` zählt das Kontingent des verbundenen Chats. Nur wer einen neuen Chat anlegen kann (die Kaskade), setzt
+    `agy_gruppen`: Dann gilt Antigravity auch als frei, wenn nur das andere Kontingent frei ist.
+    """
     jetzt = jetzt or datetime.now(timezone.utc)
     schwelle = anzeige.schwelle() if schwelle is None else schwelle
 
@@ -268,19 +300,15 @@ def harness_verfuegbarkeit(
         )
         if k.fehler or not automatik._messung_frisch(k.stand, jetzt):
             return HarnessStand("agy", UNBEKANNT, k.fehler or "Antigravity-Messung veraltet/fehlt")
-        # #373: 5h und Woche der Gemini-Gruppe müssen beide gemessen sein, sonst springt niemand blind um.
-        gem_5h = k.fenster_nach_name("Gemini 5h")
-        gem_w = k.fenster_nach_name("Gemini Woche")
-        if (
-            gem_5h is None or gem_5h.prozent is None or gem_5h.zurueckgesetzt
-            or gem_w is None or gem_w.prozent is None or gem_w.zurueckgesetzt
-        ):
-            return HarnessStand("agy", UNBEKANNT, "Antigravity-Quoten unvollständig oder zurückgesetzt")
-        max_p = max(float(gem_5h.prozent), float(gem_w.prozent))
-        for fenster in (gem_w, gem_5h):
-            if fenster.prozent >= schwelle:
-                return HarnessStand("agy", LIMIT, f"Antigravity {fenster.name} >= {schwelle} %", max_p, fenster.reset)
-        return HarnessStand("agy", FREI, "frei", max_p, gem_w.reset or gem_5h.reset)
+        chat = ziel_chat_fuer(thema, "agy", zuordnung=zuordnung) if thema else None
+        gruppe = agy_senden.chat_gruppe(chat["kennung"]) if chat else "gemini"
+        stand = _agy_gruppe(k, gruppe, schwelle)
+        if not agy_gruppen or stand.zustand != LIMIT:
+            return stand
+        andere = _agy_gruppe(k, "claude" if gruppe == "gemini" else "gemini", schwelle)
+        if andere.zustand != FREI:
+            return stand
+        return replace(andere, grund=f"{stand.grund}, frei ist {AGY_NAME[andere.gruppe]}", reset=stand.reset, neuer_chat=True)
 
     if harness == "hermes":
         if hermes_budget_stopp is not None:
@@ -321,6 +349,7 @@ def alle_verfuegbarkeiten(
     hermes_budget_stopp: bool | None = None,
     ordner: Path | None = None,
     zuordnung: Mapping[str, str] | None = None,
+    agy_gruppen: bool = False,
 ) -> dict[str, HarnessStand]:
     """Prüft alle vier Harnesses einheitlich zu demselben Zeitpunkt."""
     jetzt = jetzt or datetime.now(timezone.utc)
@@ -340,6 +369,7 @@ def alle_verfuegbarkeiten(
             hermes_budget_stopp=hermes_budget_stopp,
             ordner=ordner,
             zuordnung=zuordnung,
+            agy_gruppen=agy_gruppen,
         )
         for h in matrix_konfiguration.STANDARD_KASKADE
     }
@@ -527,7 +557,7 @@ def kaskade_faellige(
         staende = (
             verfuegbarkeiten_fn(thema)
             if verfuegbarkeiten_fn is not None
-            else alle_verfuegbarkeiten(jetzt=jetzt, schwelle=schwelle, thema=thema, zuordnung=zmap)
+            else alle_verfuegbarkeiten(jetzt=jetzt, schwelle=schwelle, thema=thema, zuordnung=zmap, agy_gruppen=auto_chat)
         )
 
         # 1. Datenschutz-Vorrangregel (unabhängig vom Profilfeld!): sensible Themen nach Hermes einziehen
@@ -582,29 +612,29 @@ def kaskade_faellige(
         aktuell_stand = staende.get(owner)
 
         # 2a. Vorwärts-Übergabe bei Limit des aktuellen Besitzers
-        if aktuell_stand is not None and aktuell_stand.zustand == LIMIT:
+        if _voll(aktuell_stand):
             token = _reset_token(aktuell_stand.reset, jetzt)
             gewaehlt: tuple[str, dict[str, str] | None] | None = None
             for ziel in reihenfolge:
-                if ziel == owner:
-                    continue
                 zstand = staende.get(ziel)
-                if zstand is None or zstand.zustand != FREI:
-                    continue
-                chat = ziel_chat_fuer(thema, ziel, paare_liste=plist, zuordnung=zmap)
+                if zstand is None or zstand.zustand != FREI or (ziel == owner and not zstand.neuer_chat):
+                    continue      # #547: an sich selbst nur bei Antigravity, als neuer Chat mit dem anderen Kontingent
+                chat = None if zstand.neuer_chat else ziel_chat_fuer(thema, ziel, paare_liste=plist, zuordnung=zmap)
                 if chat is None and not (ziel == "agy" and auto_chat):
                     continue
                 gewaehlt = (ziel, chat)
                 break
             if gewaehlt is not None:
                 ziel, chat = gewaehlt
-                auto_id = f"{thema}@{owner}-{ziel}-{token}"
+                gruppe = staende[ziel].gruppe
+                auto_id = f"{thema}@{owner}-{ziel}-{gruppe}-{token}" if ziel == owner and gruppe else f"{thema}@{owner}-{ziel}-{token}"
+                ziel_text = f"{ziel} ({AGY_NAME[gruppe]})" if ziel == "agy" and gruppe in AGY_NAME else ziel
                 if auto_id not in vergeben:
                     kandidaten.append(
                         KaskadeKandidat(
-                            thema=thema, von=owner, ziel=ziel, aktion="limit_wechsel",
+                            thema=thema, von=owner, ziel=ziel, aktion="limit_wechsel", agy_gruppe=gruppe,
                             automatik_id=auto_id,
-                            grund=f"{owner} im Limit ({aktuell_stand.grund}) -> {ziel}",
+                            grund=f"{owner} im Limit ({aktuell_stand.grund}) -> {ziel_text}",
                             ziel_chat=chat, kontingent_behalten=True, vorbesitzer_limit=True,
                         )
                     )
@@ -634,13 +664,14 @@ def kaskade_faellige(
                 continue
             hysterese_grenze = max(0, schwelle - HYSTERESE_PUNKTE)
             idx = reihenfolge.index(owner)
+            rueckweg_gefunden = False
             for ziel in reihenfolge[:idx]:
                 zstand = staende.get(ziel)
                 if zstand is None or zstand.zustand != FREI:
                     continue
                 if zstand.max_prozent is None or zstand.max_prozent > hysterese_grenze:
                     continue
-                chat = ziel_chat_fuer(thema, ziel, paare_liste=plist, zuordnung=zmap)
+                chat = None if zstand.neuer_chat else ziel_chat_fuer(thema, ziel, paare_liste=plist, zuordnung=zmap)
                 if chat is None and not (ziel == "agy" and auto_chat):
                     continue
                 token = f"rueck-{_reset_token(zstand.reset, jetzt)}"
@@ -648,13 +679,38 @@ def kaskade_faellige(
                 if auto_id not in vergeben:
                     kandidaten.append(
                         KaskadeKandidat(
-                            thema=thema, von=owner, ziel=ziel, aktion="rueckweg",
+                            thema=thema, von=owner, ziel=ziel, aktion="rueckweg", agy_gruppe=zstand.gruppe,
                             automatik_id=auto_id,
                             grund=f"Rückweg zu {ziel} (<= {hysterese_grenze} %, Cooldown erfüllt)",
                             ziel_chat=chat, kontingent_behalten=True,
                         )
                     )
+                rueckweg_gefunden = True
                 break
+            # #547: Rückweg innerhalb von Antigravity von Claude zurück auf Gemini, sobald Gemini wieder frei ist.
+            if (
+                not rueckweg_gefunden
+                and verfuegbarkeiten_fn is None
+                and owner == "agy"
+                and auto_chat
+                and aktuell_stand is not None
+                and aktuell_stand.gruppe == "claude"
+            ):
+                k_agy = signale.gemini_lesen(jetzt=jetzt, auto_refresh=False)
+                if not k_agy.fehler and automatik._messung_frisch(k_agy.stand, jetzt):
+                    gem = _agy_gruppe(k_agy, "gemini", schwelle)
+                    if gem.zustand == FREI and gem.max_prozent is not None and gem.max_prozent <= hysterese_grenze:
+                        token = f"rueck-gemini-{_reset_token(gem.reset, jetzt)}"
+                        auto_id = f"{thema}@agy-agy-{token}"
+                        if auto_id not in vergeben:
+                            kandidaten.append(
+                                KaskadeKandidat(
+                                    thema=thema, von="agy", ziel="agy", aktion="rueckweg", agy_gruppe="gemini",
+                                    automatik_id=auto_id,
+                                    grund=f"Rückweg zu agy (Gemini <= {hysterese_grenze} %, Cooldown erfüllt)",
+                                    ziel_chat=None, kontingent_behalten=True,
+                                )
+                            )
 
     return kandidaten
 
@@ -697,7 +753,8 @@ def wechsel_aussicht(
     zmap = chat_zuordnung.zuordnung_lesen()
     themen = _alle_themen(prof_map, plist)
     besitzer = {t: _thema_besitzer(t, repo)[0] for t in themen}
-    messen = verfuegbarkeiten_fn or (lambda thema: alle_verfuegbarkeiten(jetzt=jetzt, thema=thema, zuordnung=zmap))
+    messen = verfuegbarkeiten_fn or (lambda thema: alle_verfuegbarkeiten(
+        jetzt=jetzt, thema=thema, zuordnung=zmap, agy_gruppen=anzeige.auto_chat_anlegen_lesen()))
 
     def angenommen(thema: str) -> Mapping[str, HarnessStand]:
         von = besitzer[thema]
@@ -809,6 +866,16 @@ def _agy_anlage_loeschen(thema: str) -> None:
         protokoll.schreiben("", thema, "agy_anlage_vermerk_bleibt", type(fehler).__name__)
 
 
+def _zurueck_tauschen(thema: str, alt: str, neu: str) -> None:
+    """Kein Vorgang entstanden: den bisherigen Antigravity-Chat wieder verbinden, sonst bliebe das Thema bei einem Chat ohne Auftrag."""
+    if not alt:
+        return
+    try:
+        chat_zuordnung.ersetzen("agy", neu, alt, thema)
+    except Exception as fehler:  # noqa: BLE001
+        protokoll.schreiben("", thema, "agy_rueckzuordnung_offen", type(fehler).__name__)
+
+
 def _pfade(kandidat: KaskadeKandidat, repo: Path) -> tuple[str, Path, Path]:
     """`(laufend_rel, laufende Übergabe, Besitzdatei)` des Themas."""
     laufend_rel = paare.laufend_bilden(kandidat.thema)
@@ -835,7 +902,7 @@ def _altersausnahme_ab(
         stand = frisch(kandidat.von)
     except Exception:  # noqa: BLE001 - nicht prüfbar: normale Altersgrenze
         return None
-    if stand is None or stand.zustand != LIMIT:
+    if not _voll(stand):
         return None
     text = besitz.lesen(master_pfad)
     if besitz.besitzer(text) == besitz.RESERVIERT:
@@ -878,13 +945,14 @@ def _kandidat_ausfuehren(
             with zustand.thema_sperre(kandidat.thema, frist=frist) as frei:
                 grund = zusammenhang.notiz_sichern(
                     kandidat.thema, kandidat.von, kandidat.ziel, repo, jetzt, head_lesen=head_lesen,
-                    im_limit=lambda: getattr(frisch(kandidat.von), "zustand", "") == LIMIT) if frei else "Sperre belegt"
+                    im_limit=lambda: _voll(frisch(kandidat.von))) if frei else "Sperre belegt"
             if not grund:      # die Kopfzeile muss älter sein als der Vergleichszeitpunkt, deshalb erst im nächsten Takt
                 return automatik.Stand(kandidat.thema, "Notiz vorbereitet, Übergabe im nächsten Takt", "notiz_vorbereitet")
             zusammenhang.grund_merken(kandidat.thema, grund, jetzt)
         return automatik.Stand(kandidat.thema, vorab_status, phase)
 
     ziel_chat = kandidat.ziel_chat
+    abgeloest = ""      # #547: bisheriger Antigravity-Chat, wenn ein neuer mit dem anderen Kontingent übernimmt
 
     angelegt: av.Vorgang | None = None
     with zustand.thema_sperre(kandidat.thema, frist=frist) as frei:
@@ -895,15 +963,20 @@ def _kandidat_ausfuehren(
         # parallele Läufe legen so keinen doppelten Chat an (R137 Punkt 5).
         if kandidat.ziel == "agy":
             frisch = ziel_chat_fuer(kandidat.thema, "agy")
+            if frisch is not None and ziel_chat is None and kandidat.agy_gruppe not in ("", agy_senden.chat_gruppe(frisch["kennung"])):
+                abgeloest, frisch = frisch["kennung"], None
             if frisch is not None:
                 ziel_chat = frisch
                 _agy_anlage_loeschen(kandidat.thema)   # bestehende Zuordnung gewinnt vor jedem Vermerk
             elif ziel_chat is None:
                 zustand_anlage, ausstehend = _agy_anlage_lesen(kandidat.thema)
+                if ausstehend and kandidat.agy_gruppe not in ("", agy_senden.chat_gruppe(ausstehend)):
+                    zustand_anlage, ausstehend = "fehlt", None      # angelegt für das andere Kontingent, das jetzt voll ist
                 if zustand_anlage == "kennung" and ausstehend:
                     # Angelegt, aber noch nicht bestätigt: nur erneut bestätigen, nie einen zweiten Chat anlegen.
                     try:
-                        chat_zuordnung.bestaetigen("agy", ausstehend, kandidat.thema)
+                        if not abgeloest:
+                            chat_zuordnung.bestaetigen("agy", ausstehend, kandidat.thema)
                     except Exception as fehler:  # noqa: BLE001
                         return automatik.Stand(
                             kandidat.thema,
@@ -911,7 +984,8 @@ def _kandidat_ausfuehren(
                             f"({type(fehler).__name__}) – keine Neuanlage",
                             "fehler",
                         )
-                    _agy_anlage_loeschen(kandidat.thema)
+                    if not abgeloest:
+                        _agy_anlage_loeschen(kandidat.thema)
                     neue_id = ausstehend
                 elif zustand_anlage != "fehlt":
                     # Vermerk ohne Kennung (Absturz während der Anlage) oder unlesbar: ob ein Chat entstand, ist
@@ -932,7 +1006,8 @@ def _kandidat_ausfuehren(
                             f"Antigravity-Anlage nicht vermerkbar ({type(fehler).__name__}) – kein Chat angelegt",
                             "fehler",
                         )
-                    neue_id = chat_anlegen(kandidat.thema, laufend_rel)
+                    modell = {"modell": agy_senden.MODELL_JE_GRUPPE["claude"]} if kandidat.agy_gruppe == "claude" else {}
+                    neue_id = chat_anlegen(kandidat.thema, laufend_rel, **modell)
                     if not neue_id:
                         # Keine Kennung (z. B. Zeitlimit nach der Anlage): ob ein Chat entstand, ist unklar. Der Vermerk
                         # „Anlage läuft“ bleibt stehen, der nächste Lauf legt nicht neu an (Auflösung per Zuordnung).
@@ -942,21 +1017,24 @@ def _kandidat_ausfuehren(
                             "fehler",
                         )
                     try:
+                        if modell:
+                            agy_senden.chat_gruppe_merken(neue_id, "claude")
                         _agy_anlage_schreiben(kandidat.thema, neue_id)
-                    except OSError as fehler:
+                    except (OSError, zustand.SperrFehler) as fehler:
                         return automatik.Stand(
                             kandidat.thema,
                             f"Antigravity-Chat {neue_id} angelegt, Vermerk nicht möglich ({type(fehler).__name__}) "
                             "– Anlage unklar, bitte Zielchat in OrbitDesk zuordnen",
                             "fehler",
                         )
-                    try:
-                        chat_zuordnung.bestaetigen("agy", neue_id, kandidat.thema)
-                    except Exception as fehler:  # noqa: BLE001
-                        return automatik.Stand(
-                            kandidat.thema, f"Antigravity-Zuordnung fehlgeschlagen ({type(fehler).__name__})", "fehler"
-                        )
-                    _agy_anlage_loeschen(kandidat.thema)
+                    if not abgeloest:
+                        try:
+                            chat_zuordnung.bestaetigen("agy", neue_id, kandidat.thema)
+                        except Exception as fehler:  # noqa: BLE001
+                            return automatik.Stand(
+                                kandidat.thema, f"Antigravity-Zuordnung fehlgeschlagen ({type(fehler).__name__})", "fehler"
+                            )
+                        _agy_anlage_loeschen(kandidat.thema)
                 ziel_chat = {"werkzeug": "agy", "kennung": neue_id}
         if ziel_chat is None:
             return automatik.Stand(kandidat.thema, f"Kein gebundener Zielchat für {kandidat.ziel}", "kein_ziel_chat")
@@ -1031,13 +1109,23 @@ def _kandidat_ausfuehren(
         if not besitz.vergleiche_und_schreibe(master_pfad, reservierung, text):
             return automatik.Stand(kandidat.thema, "Reservierung ersetzt – kein Versand")
 
+        # #547: Erst jetzt tauschen. Bricht vorher etwas ab, bleibt der alte Chat verbunden, und der Vermerk verhindert einen zweiten neuen.
+        if abgeloest:
+            try:
+                chat_zuordnung.ersetzen("agy", abgeloest, ziel_chat["kennung"], kandidat.thema)
+            except Exception as fehler:  # noqa: BLE001
+                return automatik.Stand(kandidat.thema, f"Antigravity-Zuordnung fehlgeschlagen ({type(fehler).__name__})", "fehler")
         try:
             angelegt = av.automatik_anlegen(
                 kandidat.thema, kandidat.automatik_id, ziel_chat, text, nachweis.als_dict(), jetzt
             )
         except (OSError, ValueError, zustand.SperrFehler, assistent.AssistentFehler):
+            _zurueck_tauschen(kandidat.thema, abgeloest, ziel_chat["kennung"])
             return automatik.Stand(kandidat.thema, "Vermerk nicht möglich – kein Wechsel", "fehler")
+        if angelegt is not None and abgeloest:
+            _agy_anlage_loeschen(kandidat.thema)
         if angelegt is None:
+            _zurueck_tauschen(kandidat.thema, abgeloest, ziel_chat["kennung"])
             return automatik.Stand(kandidat.thema, "Vorgang oder Kennung existiert bereits – kein zweiter Versand")
 
     # Außerhalb der Themensperre fortsetzen (Transporte nie unter Sperre!)

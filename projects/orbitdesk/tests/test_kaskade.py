@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from orbitdesk import (
+    agy_senden,
     anzeige,
     assistent,
     assistent_vorgaenge as av,
@@ -1164,3 +1165,275 @@ def test_kaskade_uebergabe_bleibt_gueltig_nach_fremdem_monorepo_commit(tmp_path,
     assert len(staende) == 1 and staende[0].phase == "gesendet"
     assert len(fortgesetzt) == 1
     assert av.lesen_geprueft()[-1].abgabe_nachweis["head"] == c1
+
+
+@pytest.mark.parametrize(
+    ("gemini_voll", "claude_voll", "erwartet"),
+    [
+        (False, False, (kaskade.FREI, kaskade.FREI)),
+        (True, False, (kaskade.LIMIT, kaskade.FREI)),
+        (False, True, (kaskade.FREI, kaskade.LIMIT)),
+        (True, True, (kaskade.LIMIT, kaskade.LIMIT)),
+    ],
+)
+def test_547_agy_gruppen_getrennte_kontingente(gemini_voll, claude_voll, erwartet):
+    reset = JETZT + timedelta(hours=3)
+    k = signale.Kontingent(
+        "Gemini",
+        (
+            signale.Fenster("Gemini 5h", 98.0 if gemini_voll else 20.0, reset),
+            signale.Fenster("Gemini Woche", 30.0, reset),
+            signale.Fenster("GPT/Claude 5h", 25.0, reset),
+            signale.Fenster("GPT/Claude Woche", 98.0 if claude_voll else 35.0, reset),
+        ),
+        stand=JETZT - timedelta(minutes=1),
+    )
+    for gruppe, zustand_erwartet in zip(("gemini", "claude"), erwartet):
+        stand = kaskade._agy_gruppe(k, gruppe, 95)
+        assert stand.harness == "agy"
+        assert stand.gruppe == gruppe
+        assert stand.zustand == zustand_erwartet
+        assert stand.neuer_chat is False
+
+
+@pytest.mark.parametrize("gruppe", ["gemini", "claude"])
+@pytest.mark.parametrize("fehlend", ["5h", "Woche"])
+def test_547_agy_fehlende_gruppenmessung(gruppe, fehlend):
+    reset = JETZT + timedelta(hours=3)
+    k = signale.Kontingent(
+        "Gemini",
+        tuple(
+            signale.Fenster(name, None if name.endswith(fehlend) else 98.0, reset)
+            for namen in kaskade.AGY_FENSTER.values()
+            for name in namen
+        ),
+        stand=JETZT - timedelta(minutes=1),
+    )
+    stand = kaskade._agy_gruppe(k, gruppe, 95)
+    assert stand.zustand == kaskade.UNBEKANNT
+    assert stand.gruppe == gruppe
+    assert stand.max_prozent is None
+
+
+@pytest.mark.parametrize("gruppe", ["gemini", "claude"])
+def test_547_agy_zurueckgesetztes_fenster_unbekannt(gruppe):
+    reset = JETZT + timedelta(hours=3)
+    f5, fw = kaskade.AGY_FENSTER[gruppe]
+    k = signale.Kontingent(
+        "Gemini",
+        (
+            signale.Fenster(f5, 20.0, reset),
+            signale.Fenster(fw, 0.0, reset, zurueckgesetzt=True),
+        ),
+        stand=JETZT - timedelta(minutes=1),
+    )
+    assert kaskade._agy_gruppe(k, gruppe, 95).zustand == kaskade.UNBEKANNT
+
+
+@pytest.mark.parametrize("gruppe", ["gemini", "claude"])
+@pytest.mark.parametrize("fenster_index", [0, 1])
+def test_547_agy_schwelle_gilt_fuer_beide_fenster(gruppe, fenster_index):
+    reset = JETZT + timedelta(hours=3)
+    namen = kaskade.AGY_FENSTER[gruppe]
+    k = signale.Kontingent(
+        "Gemini",
+        tuple(
+            signale.Fenster(name, 95.0 if i == fenster_index else 20.0, reset)
+            for i, name in enumerate(namen)
+        ),
+        stand=JETZT - timedelta(minutes=1),
+    )
+    stand = kaskade._agy_gruppe(k, gruppe, 95)
+    assert stand.zustand == kaskade.LIMIT
+    assert stand.max_prozent == 95.0
+    assert namen[fenster_index] in stand.grund
+    assert stand.reset == reset
+
+
+def test_547_agy_chat_gruppe_und_zuordnung_ersetzen(umgebung):
+    alt = "00000000-0000-4000-8000-00000000a001"
+    neu = "00000000-0000-4000-8000-00000000a002"
+    assert agy_senden.chat_gruppe(alt) == "gemini"
+    agy_senden.chat_gruppe_merken(neu, "claude")
+    assert agy_senden.chat_gruppe(neu) == "claude"
+    with pytest.raises(ValueError):
+        agy_senden.chat_gruppe_merken(neu, "unbekannt")
+
+    chat_zuordnung.bestaetigen("agy", alt, "typefree")
+    chat_zuordnung.ersetzen("agy", alt, neu, "typefree")
+    z = chat_zuordnung.zuordnung_lesen()
+    assert f"agy:{alt}" not in z and z[f"agy:{neu}"] == "typefree"
+
+    with pytest.raises(chat_zuordnung.ZuordnungFehler):
+        chat_zuordnung.ersetzen("agy", alt, neu, "typefree")
+    with pytest.raises(chat_zuordnung.ZuordnungFehler):
+        chat_zuordnung.ersetzen("codex", alt, neu, "typefree")
+
+
+def test_547_agy_verfuegbarkeit_wechselt_auf_andere_gruppe_nur_mit_auto_chat(umgebung, monkeypatch):
+    alt = "00000000-0000-4000-8000-00000000a011"
+    chat_zuordnung.bestaetigen("agy", alt, "typefree")
+    reset = JETZT + timedelta(hours=2)
+    monkeypatch.setattr(agy_senden, "verbindungsstatus", lambda *_a, **_k: {"konfiguriert": True})
+    monkeypatch.setattr(
+        signale,
+        "gemini_lesen",
+        lambda *_a, **_k: signale.Kontingent(
+            "Gemini",
+            (
+                signale.Fenster("Gemini 5h", 99.0, reset),
+                signale.Fenster("Gemini Woche", 25.0, reset),
+                signale.Fenster("GPT/Claude 5h", 15.0, reset),
+                signale.Fenster("GPT/Claude Woche", 20.0, reset),
+            ),
+            stand=JETZT - timedelta(minutes=1),
+        ),
+    )
+    ohne = kaskade.harness_verfuegbarkeit("agy", jetzt=JETZT, schwelle=95, thema="typefree", agy_gruppen=False)
+    assert ohne.zustand == kaskade.LIMIT and ohne.gruppe == "gemini" and ohne.neuer_chat is False
+
+    mit = kaskade.harness_verfuegbarkeit("agy", jetzt=JETZT, schwelle=95, thema="typefree", agy_gruppen=True)
+    assert mit.zustand == kaskade.FREI and mit.gruppe == "claude" and mit.neuer_chat is True
+    assert "Claude" in mit.grund
+
+
+def test_547_agy_zu_agy_chatwechsel_und_modell_anzeige(umgebung, monkeypatch):
+    from orbitdesk import uebersicht_modell
+
+    alt = "00000000-0000-4000-8000-00000000a021"
+    neu = "00000000-0000-4000-8000-00000000a022"
+    thema = "typefree"
+    modi.thema_anlegen(thema, master="kontingent", repo=umgebung)
+    laufend = umgebung / paare.laufend_bilden(thema)
+    laufend.parent.mkdir(parents=True, exist_ok=True)
+    kopfzeit = (JETZT - timedelta(minutes=2)).isoformat()
+    laufend.write_text(f"Übergabebereit: ja · {kopfzeit} · {HEAD_KURZ}\nStand\n", encoding="utf-8")
+    besitz.schreiben(besitz.pfad(umgebung, paare.laufend_bilden(thema)), f"agy {kopfzeit}")
+    chat_zuordnung.bestaetigen("agy", alt, thema)
+
+    reset = JETZT + timedelta(hours=2)
+    monkeypatch.setattr(agy_senden, "verbindungsstatus", lambda *_a, **_k: {"konfiguriert": True})
+    monkeypatch.setattr(
+        signale,
+        "gemini_lesen",
+        lambda *_a, **_k: signale.Kontingent(
+            "Gemini",
+            (
+                signale.Fenster("Gemini 5h", 99.0, reset),
+                signale.Fenster("Gemini Woche", 20.0, reset),
+                signale.Fenster("GPT/Claude 5h", 10.0, reset),
+                signale.Fenster("GPT/Claude Woche", 15.0, reset),
+            ),
+            stand=JETZT - timedelta(minutes=1),
+        ),
+    )
+    monkeypatch.setattr(signale, "claude_lesen", lambda *_a, **_k: signale.Kontingent("Claude", (signale.Fenster("5h", 99.0, reset),), stand=JETZT - timedelta(minutes=1)))
+    monkeypatch.setattr(signale, "codex_lesen", lambda *_a, **_k: signale.Kontingent("Codex", (signale.Fenster("5h", 99.0, reset),), stand=JETZT - timedelta(minutes=1)))
+    monkeypatch.setattr(anzeige, "auto_chat_anlegen_lesen", lambda: True)
+
+    kandidaten = kaskade.kaskade_faellige(jetzt=JETZT, repo=umgebung, schwelle=95, an=True, rueckweg_an=False)
+    assert len(kandidaten) == 1
+    k = kandidaten[0]
+    assert (k.von, k.ziel, k.agy_gruppe, k.ziel_chat) == ("agy", "agy", "claude", None)
+    assert "agy (Claude)" in k.grund
+
+    angelegt_aufrufe: list[tuple[str, str, str]] = []
+
+    def _chat_anlegen(th, rel, *, modell="pro"):
+        angelegt_aufrufe.append((th, rel, modell))
+        return neu
+
+    def _fortsetzen(vorgang_id, *, repo, jetzt, git=None):
+        return av.aktualisieren(vorgang_id, jetzt=jetzt, phase="gesendet")
+
+    staende = kaskade.lauf(
+        jetzt=JETZT, repo=umgebung, schwelle=95, an=True, rueckweg_an=False,
+        warte=lambda _s: None, fortsetzer=_fortsetzen, chat_anlegen=_chat_anlegen,
+        head=HEAD,
+    )
+    assert len(staende) == 1 and staende[0].phase == "gesendet"
+    assert angelegt_aufrufe == [(thema, paare.laufend_bilden(thema), agy_senden.MODELL_JE_GRUPPE["claude"])]
+    assert agy_senden.chat_gruppe(neu) == "claude"
+    z = chat_zuordnung.zuordnung_lesen()
+    assert f"agy:{alt}" not in z and z[f"agy:{neu}"] == thema
+
+    # Gebundener Antigravity-Claude-Chat erscheint in der Übersicht als „Antigravity (Claude)“
+    anzeige_chats = uebersicht_modell.gebundene_chats_anzeige(thema, mapping=z)
+    assert any(name == "Antigravity (Claude)" for name, _, _ in anzeige_chats)
+
+
+def test_547_rueckweg_von_agy_claude_auf_agy_gemini_nach_reset(umgebung, monkeypatch):
+    claude_chat = "00000000-0000-4000-8000-00000000a031"
+    thema = "typefree"
+    modi.thema_anlegen(thema, master="kontingent", repo=umgebung)
+    besitz.schreiben(besitz.pfad(umgebung, paare.laufend_bilden(thema)), f"agy {(JETZT - timedelta(hours=1)).isoformat()}")
+    chat_zuordnung.bestaetigen("agy", claude_chat, thema)
+    agy_senden.chat_gruppe_merken(claude_chat, "claude")
+
+    reset = JETZT + timedelta(hours=3)
+    monkeypatch.setattr(agy_senden, "verbindungsstatus", lambda *_a, **_k: {"konfiguriert": True})
+    monkeypatch.setattr(
+        signale,
+        "gemini_lesen",
+        lambda *_a, **_k: signale.Kontingent(
+            "Gemini",
+            (
+                signale.Fenster("Gemini 5h", 10.0, reset),
+                signale.Fenster("Gemini Woche", 15.0, reset),
+                signale.Fenster("GPT/Claude 5h", 40.0, reset),
+                signale.Fenster("GPT/Claude Woche", 30.0, reset),
+            ),
+            stand=JETZT - timedelta(minutes=1),
+        ),
+    )
+    monkeypatch.setattr(signale, "claude_lesen", lambda *_a, **_k: signale.Kontingent("Claude", (signale.Fenster("5h", 99.0, reset),), stand=JETZT - timedelta(minutes=1)))
+    monkeypatch.setattr(signale, "codex_lesen", lambda *_a, **_k: signale.Kontingent("Codex", (signale.Fenster("5h", 99.0, reset),), stand=JETZT - timedelta(minutes=1)))
+    monkeypatch.setattr(anzeige, "auto_chat_anlegen_lesen", lambda: True)
+
+    kandidaten = kaskade.kaskade_faellige(jetzt=JETZT, repo=umgebung, schwelle=95, an=True, rueckweg_an=True)
+    assert len(kandidaten) == 1
+    k = kandidaten[0]
+    assert (k.von, k.ziel, k.aktion, k.agy_gruppe, k.ziel_chat) == ("agy", "agy", "rueckweg", "gemini", None)
+
+
+def test_547_zurueck_tauschen_bei_automatik_fehler(umgebung, monkeypatch):
+    alt = "00000000-0000-4000-8000-00000000a041"
+    neu = "00000000-0000-4000-8000-00000000a042"
+    thema = "typefree"
+    modi.thema_anlegen(thema, master="kontingent", repo=umgebung)
+    laufend = umgebung / paare.laufend_bilden(thema)
+    laufend.parent.mkdir(parents=True, exist_ok=True)
+    kopfzeit = (JETZT - timedelta(minutes=2)).isoformat()
+    laufend.write_text(f"Übergabebereit: ja · {kopfzeit} · {HEAD_KURZ}\nStand\n", encoding="utf-8")
+    besitz.schreiben(besitz.pfad(umgebung, paare.laufend_bilden(thema)), f"agy {kopfzeit}")
+    chat_zuordnung.bestaetigen("agy", alt, thema)
+
+    reset = JETZT + timedelta(hours=2)
+    monkeypatch.setattr(agy_senden, "verbindungsstatus", lambda *_a, **_k: {"konfiguriert": True})
+    monkeypatch.setattr(
+        signale,
+        "gemini_lesen",
+        lambda *_a, **_k: signale.Kontingent(
+            "Gemini",
+            (
+                signale.Fenster("Gemini 5h", 99.0, reset),
+                signale.Fenster("Gemini Woche", 20.0, reset),
+                signale.Fenster("GPT/Claude 5h", 10.0, reset),
+                signale.Fenster("GPT/Claude Woche", 15.0, reset),
+            ),
+            stand=JETZT - timedelta(minutes=1),
+        ),
+    )
+    monkeypatch.setattr(signale, "claude_lesen", lambda *_a, **_k: signale.Kontingent("Claude", (signale.Fenster("5h", 99.0, reset),), stand=JETZT - timedelta(minutes=1)))
+    monkeypatch.setattr(signale, "codex_lesen", lambda *_a, **_k: signale.Kontingent("Codex", (signale.Fenster("5h", 99.0, reset),), stand=JETZT - timedelta(minutes=1)))
+    monkeypatch.setattr(anzeige, "auto_chat_anlegen_lesen", lambda: True)
+    monkeypatch.setattr(av, "automatik_anlegen", lambda *_a, **_k: (_ for _ in ()).throw(OSError("Platte voll")))
+
+    staende = kaskade.lauf(
+        jetzt=JETZT, repo=umgebung, schwelle=95, an=True, rueckweg_an=False,
+        warte=lambda _s: None, chat_anlegen=lambda _th, _rel, *, modell="pro": neu,
+        head=HEAD,
+    )
+    assert len(staende) == 1 and staende[0].phase == "fehler"
+    z = chat_zuordnung.zuordnung_lesen()
+    assert z[f"agy:{alt}"] == thema and f"agy:{neu}" not in z

@@ -60,7 +60,7 @@ AgyFn = Callable[..., str]
 @dataclass(frozen=True)
 class SendeErgebnis:
     ok: bool
-    status: str       # "zugestellt" | "eingereiht" | "wartet_auf_sitzungsaktivitaet" | "gesperrt" | "fehler"
+    status: str       # u.a. zugestellt, eingereiht, wartet_auf_weckung, wartet_auf_sitzungsaktivitaet, gesperrt, fehler
     harness: str
     sitzung_id: str
     meldung: str
@@ -458,8 +458,9 @@ def _arbeit_begonnen(nid: str, protokoll: Path | None) -> bool:
 
 
 def nachricht_stand(sitzung_id: str, nachricht_id: str = "", *, protokoll: Path | None = None,
-                    zuordnung: dict[str, str] | None = None) -> dict[str, str]:
-    """Eingereiht, abgeholt oder begonnen, jeweils nur mit Beleg (#425). Ohne Kennung zählt der neueste Auftrag."""
+                    zuordnung: dict[str, str] | None = None, enthaelt: str = "") -> dict[str, str]:
+    """Eingereiht, abgeholt oder begonnen, jeweils nur mit Beleg (#425). Ohne Kennung zählt der neueste Auftrag,
+    mit `enthaelt` nur einer, in dessen Text das vorkommt (#630)."""
     try:
         ordner = _sitzung_ordner("claude", sitzung_id)
     except ValueError:
@@ -476,6 +477,8 @@ def nachricht_stand(sitzung_id: str, nachricht_id: str = "", *, protokoll: Path 
                     continue
                 roh = json.loads(datei.read_text(encoding="utf-8"))
                 gesendet = datetime.fromisoformat(roh["zeit"]).timestamp()
+                if enthaelt and enthaelt not in roh["nachricht"]:
+                    continue
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 continue
             if neueste is None or gesendet >= neueste[0]:
@@ -495,8 +498,9 @@ def nachricht_stand(sitzung_id: str, nachricht_id: str = "", *, protokoll: Path 
     elif time.time() - gesendet < WECK_FRIST:
         status, meldung = "eingereiht", "Eingereiht, noch nicht abgeholt."
     else:
-        status = "wartet_auf_weckung"
-        meldung = ("Wartet auf Weckung. " + weckdiagnose(sitzung_id, str(roh.get("thema") or ""), zuordnung=zuordnung)
+        from . import claude_wecken      # erst hier, das Modul braucht dieses
+        status, grund = claude_wecken.stand(sitzung_id, nid) or ("wartet_auf_weckung", "")
+        meldung = grund if status == "eingereiht" else ("Wartet auf Weckung. " + (grund or weckdiagnose(sitzung_id, str(roh.get("thema") or ""), zuordnung=zuordnung))
                    + " Eine Zeile von dir in diesem Chat holt den Auftrag ab. Bitte nicht noch einmal senden.")
     return {"id": nid, "status": status, "meldung": meldung,
             "zeit": datetime.fromtimestamp(wann, timezone.utc).isoformat(timespec="seconds")}
@@ -733,6 +737,7 @@ def senden(
     hops: Sequence[str] | None = None,
     als_user: bool = False,
     hintergrund: bool = False,
+    codex_beleg: Callable[[str], None] | None = None,
 ) -> SendeErgebnis:
     """Sendet eine freie Rückmeldung/Antwort rollenneutral an die gebundene Chat-Sitzung.
 
@@ -791,11 +796,17 @@ def senden(
         if transport is None:
             codex_daemon.sicherstellen(exe)
         try:
-            rc = (transport or _standard_transport)(befehl, TIMEOUT_SEKUNDEN)
+            if codex_beleg:
+                codex_beleg(text)
+            rc = (transport or codex_senden._transport)(befehl, TIMEOUT_SEKUNDEN)
+        except codex_senden.ResumeFehlgeschlagen:
+            return SendeErgebnis(True, "wartet_auf_weckung", "codex", sitzung_id,
+                                 "Eingereiht, aber Codex konnte den Chat nicht aufwecken.")
         except Exception as err:
             return SendeErgebnis(False, "fehler", "codex", sitzung_id, f"Codex-Zustellung fehlgeschlagen ({type(err).__name__}).")
         if rc == 0:
-            if codex_rollout_pruefen(sitzung_id, text, seit=zeit_dt, ordner=codex_ordner):
+            # Chat + Kanban prüft den Eingang beim Nachladen, ohne hier das ganze Archiv zu lesen.
+            if not codex_beleg and codex_rollout_pruefen(sitzung_id, text, seit=zeit_dt, ordner=codex_ordner):
                 return SendeErgebnis(
                     True,
                     "zugestellt",

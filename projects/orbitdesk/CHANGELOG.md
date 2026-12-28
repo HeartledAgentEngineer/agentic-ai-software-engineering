@@ -1,5 +1,194 @@
 ## Unveröffentlicht
 
+## [0.11.52] - 2026-12-28
+
+### Neu
+- Ein Codex-Ziel, das am Limit stehen geblieben ist, läuft von allein weiter (#593), sobald Codex frei ist und das Projekt noch Codex
+  gehört. Je Limit gibt es einen Versuch. Abschaltbar je Projekt.
+- Der Stand des Ziels steht am Projekt, mit dem Knopf „Ziel fortsetzen“, auch auf dem Tablet.
+
+## [0.11.51] - 2026-12-28
+
+### Neu
+- Orbi hält autonome Chats in Gang (#632). Steht ein Chat mitten in einer Aufgabe eine Minute still, liest Orbi die letzte Antwort,
+  beantwortet die Frage an Stelle des Nutzers oder stößt ihn an. Frage und Antwort stehen am Projekt.
+- Löschen, Geld, Zugangsdaten, Veröffentlichen, Versand, persönliche Daten, SPS und Regeln entscheidet weiter nur der Nutzer.
+- Gilt, wo die nächste Aufgabe von allein startet, und ist je Projekt abschaltbar. Ohne sichtbaren Fortschritt ist nach zwei Anstößen Schluss.
+- Bei Antigravity beantwortet Orbi nur Fragen, weil dort nicht erkennbar ist, ob du selbst angehalten hast.
+
+## [0.11.50] - 2026-12-28
+
+### Behoben
+- Die Automatik blieb trotz voller Warteschlange stehen (#630):
+  - Eine Übergabe im Postfach weckt einen geschlossenen Claude-Chat jetzt genauso wie ein Auftrag. Ist der Chat offen und
+    hat den Weckruf verpasst, ruft OrbitDesk ihn alle fünf Minuten erneut.
+  - Bricht ein Folgeauftrag vor dem Senden ab, etwa weil der Chat gerade noch schreibt, wird er wieder frei und später
+    erneut versucht. Nach dem Senden wird weiterhin nie blind wiederholt.
+  - „Vom Chat abgeholt“ gilt nur noch für den aktuellen Auftrag, nicht für einen älteren.
+  - Das Programm-Etikett am Issue hält kein Programm mehr auf. Der Auftragstext sagt, dass die Quittung zählt.
+  - Hat ein Chat einen Auftrag angenommen, arbeitet aber nach zehn Minuten nicht, steht am Projekt, dass er vermutlich auf dich wartet.
+
+## [0.11.49] - 2026-12-28
+
+- #597: Beendete Claude-Chats werden geweckt. Liegt ein Auftrag im Postfach und läuft der Chat nicht mehr, setzt OrbitDesk ihn unter
+  derselben Kennung im Hintergrund fort, je Auftrag höchstens einmal. Ruht er danach zehn Minuten, wird er wieder beendet.
+- #597: Die Automatik blieb bei „Zielchat noch nicht bereit“ stehen, sobald ein Claude-Chat länger als fünf Minuten ruhte. Jetzt
+  entscheidet die Prozessliste von Claude Code.
+- #597: Wartet ein Claude-Chat auf eine Freigabe oder Antwort, steht das am Projektkopf.
+
+## [0.11.48] - 2026-12-28
+
+- #605: Kurztest vor dem Commit. Lokal laufen Grundtest, geänderte Testdateien und gleichnamige Tests geänderter Module. Nach zwei
+  Minuten beginnt kein weiterer Test mehr, die Browserprobe mit Chrome läuft nur auf GitHub. Die volle Suite bleibt dort Pflicht.
+
+## [0.11.47] - 2026-12-28
+
+- #602: Ein Shuttle lässt sich mit Finger oder Maus greifen und ziehen. Beim Loslassen fliegt es dorthin, eine Linie zeigt das Ziel.
+- #602: Beim Losfliegen schließt die Infokarte. Erneutes Antippen zeigt sie wieder. Auf der Karte führt „Kanban + Chat“ direkt zum Projekt.
+- #602: Shuttles stehen im Orbit waagerecht, auch weit außen. Bisher übernahmen sie im Stand die Schräge der Bahn.
+- #603: Wer einmal im Hangar ist, bleibt drin. Bei neuem Commit, erneuter Prüfung oder rotem Test gleitet das Shuttle auf einen Warteplatz und die Plakette nennt den Grund. Veraltete oder nicht lesbare Daten sind kein Grund mehr umzukehren.
+
+## [0.11.46] - 2026-12-28
+
+- #594: „Was noch kommt“ startet je Projekt statt an jeder Aufgabe. Am Projektkopf stehen die nächste Aufgabe, die
+  Programmwahl mit „🚀 Starten“, „Kanban + Chat“ und der Schalter „↻ Automatik“ für die Warteschlange. Geht der Start nicht,
+  steht dort der Grund. Nach dem „ja“ gelten Zuständigkeit und Kontingent wie beim Fortsetzen. Fehlt der Chat, wird ein neuer
+  angelegt, fehlt das Thema, ebenso. Überholte Folgeaufträge sperren nichts mehr und wecken nie wieder.
+- #594: Chatnamen `weiterbildung` und `readfree-mobile` gehören zu ihren Projekten `examtrainer` und `readfree`. Die
+  Automatik erkennt Etiketten mit Unterstrich (`projekt:personal_ai_agent`) und den Ordner `wt-personal-ai`.
+- #594: „Projekt zuordnen“ erscheint nur noch bei Aufgaben ohne eindeutiges Projekt.
+- #594: Ein gestarteter Chat legt zuerst den Branch an und liest sich danach ein, damit das Shuttle sofort fliegt.
+- #595: Ein volles Wochenlimit blendet bei Antigravity nur die 5-Stunden-Anzeige der eigenen Gruppe aus.
+- #596: Welche Projekte sensibel sind, bestimmt allein die Einstellung `sensible_themen`, auch als leere Liste. Ohne lesbare
+  Einstellung gilt weiter `personal-ai-agent` als gesperrt.
+
+## [0.11.45] - 2026-12-27
+
+- #585: Chat + Kanban zeigt den letzten Codex-Versand je Projekt und Sitzung auch nach erneutem Öffnen.
+  Warteschlange, fehlgeschlagene Weckung und belegter Eingang sind getrennt. Der Eingang ist keine
+  Arbeitsbestätigung. Keine automatische Wiederholung. Der Webserver hält bis zum Neustart höchstens
+  64 Quittungen im Speicher, ohne eine weitere Kopie der Nachricht anzulegen.
+
+## [0.11.44] - 2026-12-27
+
+- #558: Vor und während des Einflugs prüft OrbitDesk die Landefreigabe erneut gegen PR-Status, geprüften Commit
+  (`pr_commit`) und Standalter (`github_abruf` getrennt vom Boardalter). Bei erneuter Prüfung, roter CI, neuem Commit,
+  Konflikt, fehlender Freigabe oder veraltetem Stand wird die Freigabe zurückgenommen, `imHangar` liefert `false`, der
+  Platz wird freigegeben und das Shuttle kehrt ruhig vor das Schild zurück (auch im technischen Auszug für
+  `personal-ai-agent`).
+
+## [0.11.43] - 2026-12-27
+
+- #562: Der Reiter „Aufräumen“ zeigt ausschließlich lokal verbliebene Branches/Arbeitsordner und bei Zähler 0 wieder
+  den Leertext „Alles aufgeräumt.“. Unbestätigte und wartende Folgeaufträge erscheinen getrennt unter „In Arbeit“ bzw.
+  „Warteschlange“ mit Quelle, Ziel, Zeit, bestätigtem Empfang und Arbeitsbeginn. Belegt inzwischen ein anderes Issue
+  den einzigen Arbeitsbaum, wird der alte Folgeauftrag als ungeklärt/überholt ausgewiesen und nicht erneut geweckt.
+
+## [0.11.42] - 2026-12-27
+
+- #565: Geschlossene Limithinweise in der gelben Pultzeile (`limitFrage`) bleiben bei Messlücken (`UNBEKANNT`, leere
+  Messung), Teilantworten, Neuladen und kleinen Uhrzeitänderungen ruhig. Erst eine bestätigte Entwarnung aller
+  betroffenen Harnesses, ein nachweislich neues Limitfenster, ein zusätzliches Harness im Limit oder eine neue
+  handlungsrelevante Änderung zeigt den Hinweis wieder an.
+
+## [0.11.41] - 2026-12-27
+
+- #473: OrbitDesk erkennt jetzt auch laufende Antigravity-Chats (inkl. technischem Auszug für `personal-ai-agent`,
+  sodass dort aktive Antigravity-Läufe ohne Transkriptinhalt am Shuttle erscheinen) sowie gebundene Hermes-Chats
+  (ausschließlich Zustand und Zuordnung, niemals Titel oder Inhalte). Unverbundene Antigravity-Chats lassen sich
+  ebenfalls verbinden, und eindeutig arbeitende neue Codex-Chats werden sauber erkannt.
+
+## [0.11.40] - 2026-12-27
+
+- #564: Aktive Codex- oder Claude-Chats mit abweichendem Startordner lassen sich explizit und widerrufbar genau einem
+  laufenden Arbeitsauftrag zuordnen (auch im technischen Auszug für `personal-ai-agent`). Aktivität kommt nur aus
+  belegter Messung (nie aus dem Besitz allein), bei Mehrdeutigkeit gibt es keine automatische Bindung, und am
+  autorisierten PC lässt sich der zugeordnete Originalchat öffnen, ohne dass Sitzungskennungen, Pfade oder Chattexte
+  das technische Board erreichen. Zudem verdrängen Codex-Subagenten nicht mehr die 25 jüngsten Hauptchats in der
+  Ordnererkennung.
+
+## [0.11.39] - 2026-12-27
+
+- #547: Antigravity nutzt beide Kontingentgruppen getrennt (Gemini und GPT/Claude). Ist die Gemini-Gruppe voll und
+  GPT/Claude frei (und automatische Chatanlage aktiv), legt die Kaskade einen neuen Antigravity-Chat mit Claude Sonnet
+  an, merkt sich das Modell je Chat, tauscht die Zuordnung atomar (mit Rücktausch bei Abbruch) und wechselt nach dem
+  Gemini-Reset wieder zurück. Gebundene Claude-Chats erscheinen als „Antigravity (Claude)“.
+
+## [0.11.38] - 2026-12-26
+
+- #523: Die Positionslichter am Shuttle sind richtige Lampen mit Fassung, Glaskuppel und Schein, links rot, rechts blaugrün. Im Orbit leuchten Düsen und
+  Gondeln deutlich kräftiger in der Farbe des Programms.
+
+## [0.11.37] - 2026-12-26
+
+- #533: Die Hermes-Kosten gleichen sich laufend mit OpenRouter ab. Unter „Gesamt“ steht, was abgerechnet und was noch keinem Chat zugeordnet ist.
+
+## [0.11.36] - 2026-12-26
+
+- #521: „Was ist heute in allen Chats passiert?“ – Orbi fasst je Projekt zusammen. Der Text eines Chats geht nur an das Programm, aus dem er stammt.
+- #521: Sicherheit: Vorgelesener Text steht nicht mehr im PowerShell-Befehl der Windows-Stimme. Ein Anführungszeichen konnte dort Befehle auslösen.
+- #521: „Haben wir schon mal über … gesprochen?“ – Orbi durchsucht die zugeordneten Chats auf dem PC, ohne Modell, und nennt Projekt und Uhrzeit.
+
+## [0.11.35] - 2026-12-26
+
+- #522: Orbi antwortet über Codex deutlich schneller: im Median nach 4,2 statt 7,9 Sekunden, die erste Frage nach 3,7 statt 14,7 (zehn feste Fragen, erfundene Daten). Modell und Denkstufe bleiben.
+
+## [0.11.34] - 2026-12-26
+
+- #551: Der Tablet-Zugang bricht nicht mehr kurz ab, wenn gerade eine Einstellung gespeichert wird. Eine kurz gesperrte Datei wird erneut gelesen.
+- #551: Lässt sich die Einstellungsdatei beim Speichern nicht lesen, bricht das Speichern ab. Bisher wären dabei alle übrigen Einstellungen verloren gegangen.
+
+## [0.11.33] - 2026-12-26
+
+- #545: Meldet Claude Code „Limit erreicht“, misst OrbitDesk sofort nach und übergibt danach. Bisher waren mindestens fünf Minuten Ruhe nötig.
+- #545: Das übernehmende Programm sagt in seiner ersten Antwort, wo der alte Chat stehen geblieben ist.
+
+## [0.11.32] - 2026-12-26
+
+- #546: Wer im Hangar länger auf den Merge wartet, gleitet nach links auf einen Warteplatz statt unter die Decke. Der Landeplatz bleibt frei.
+
+## [0.11.31] - 2026-12-26
+
+- #525: Nachricht an Orbi sprechen, auch vom Tablet: aufnehmen, Text prüfen, senden. Die Aufnahme wird nicht gespeichert.
+- #525: Schalter „Vorlesen“: liest Antworten und neue Meldungen mit der Stimme des Geräts vor.
+
+## [0.11.30] - 2026-12-26
+
+- #520: Orbi kennt alle Projekte und offenen Issues, auch ohne laufende Arbeit. „Schreib bei 474 dazu …“ geht per Nummer, gespeichert wird erst nach „ja“.
+- #520: „Was macht ShotReader?“ bricht nicht mehr mit einem Fehler ab.
+
+## [0.11.29] - 2026-12-26
+
+- #526: Statusmeldungen sagen in ganzen Sätzen, was passiert und ob du etwas tun musst. Ein leerer Hangar nennt die nächste Aufgabe.
+
+## [0.11.28] - 2026-12-26
+
+- #539: Beim Personal AI Agent erscheinen auch die Commits mit Betreff und Dateien. Chats und App-Daten bleiben gesperrt.
+
+## [0.11.27] - 2026-12-26
+
+- #532: An jedem Issue steht, wann es angelegt und zuletzt bearbeitet wurde. Die Detailkarte nennt das volle Datum.
+
+## [0.11.26] - 2026-12-26
+
+- #529: Die Arbeit am Personal AI Agent erscheint in der Leitwarte: Arbeitsordner, Branch, Issue, Pull Request, Gelandetes sowie Programm, Zeit und
+  Tätigkeitsart des Chats. Chattitel, Chattexte, Commit-Texte, Mitlesen, Nachrichten, Start und Kosten je Chat bleiben gesperrt.
+
+## [0.11.25] - 2026-12-26
+
+- #528: „Was noch kommt“ klappt nicht mehr von allein um. Der letzte Klick gilt, bis er gespeichert ist, auch bei der Reihenfolge.
+
+## [0.11.24] - 2026-12-26
+
+- #531: „Kanban + Chat“ ist am Tablet lesbar: Im Querformat stehen Kanban und Chat nebeneinander, der Chat bekommt die volle Höhe.
+
+## [0.11.23] - 2026-12-26
+
+- #524: Die Hermes-Kosten zählen auch die Zeit vor dem 06.10.2026, als das Aufruf-Protokoll begann. Ältere Chats stehen einzeln da, der Rest bis zum
+  gespeicherten Stand des Hermes-Schlüssels als Zeile „Vor der Messung“. Abgerechnete Aufrufe zählen mit dem echten Betrag.
+- #524: Euro-Beträge enthalten Servicegebühr und Umsatzsteuer. Je Modell stehen Tokens und Kosten für Eingabe, Zwischenspeicher und Ausgabe.
+- #524: Der Zeitraum ist im Kostenfenster eine Auswahlliste mit Weiterschalten statt vieler Knöpfe.
+
 ## [0.11.22] - 2026-12-25
 
 - #517: Knopf „Demo“ am Pult: Ein Demo-Shuttle startet, fliegt eine Runde mit Loopings und landet. Es ist nur im Bild, zählt nirgends mit

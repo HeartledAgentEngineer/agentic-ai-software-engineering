@@ -127,6 +127,10 @@ def orbi_payload_absichern(payload: dict[str, Any]) -> dict[str, Any]:
 BESTAETIGUNG_NOETIG = "Dafür brauche ich deine Bestätigung."
 
 
+class NurLokal(str):
+    """Satz aus einem Chat (#521): Nur die Windows-Stimme liest ihn vor. Er geht an keinen Sprachdienst und in keine Audiodatei."""
+
+
 def audio_cache_ordner() -> Path:
     ordner = signale.daten_ordner() / "audio_cache"
     ordner.mkdir(parents=True, exist_ok=True)
@@ -178,12 +182,12 @@ def _thema_sensibel_im_text(text: str | None) -> str | None:
         return None
     norm = re.sub(r"[\s_]+", "-", roh)
     from . import anzeige, chat_inspektor
-    kandidaten = set(anzeige.SENSIBLE_STANDARD_THEMEN) | set(anzeige.sensible_themen_lesen())
+    kandidaten = set(anzeige.sensible_themen_lesen())
     for k in kandidaten:
         k_norm = chat_inspektor._normalisiere_thema(k)
         if k_norm and (k_norm in norm or k_norm.replace("-", " ") in roh):
             return k_norm
-    if "personal-agent" in norm or "personalaiagent" in norm or "personal agent" in roh:
+    if "personal-ai-agent" in kandidaten and ("personal-agent" in norm or "personalaiagent" in norm or "personal agent" in roh):
         return "personal-ai-agent"
     return None
 
@@ -1205,12 +1209,11 @@ class KlausVoiceEngine:
     def abspielen_sapi_fallback(self, text: str, async_play: bool = True) -> bool:
         """Fallback: Windows-Sprachsynthese (SAPI) wenn OpenRouter offline ist."""
         self.stoppen()
-        text_sauber = text.replace("'", "''").replace("\n", " ")
         ps_cmd = (
             f"Add-Type -AssemblyName System.Speech; "
             f"$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
             f"try {{ $s.SelectVoiceByHints([System.Speech.Synthesis.VoiceGender]::Male, [System.Speech.Synthesis.VoiceAge]::Adult, 0, [System.Globalization.CultureInfo]::GetCultureInfo('de-DE')) }} catch {{}}; "
-            f"$s.Speak('{text_sauber}');"
+            "$s.Speak($env:ORBI_SATZ);"      # nie in den Befehl einsetzen: PowerShell nimmt auch ’ als Anführungszeichen (#521)
         )
         try:
             with self._sperre:
@@ -1220,6 +1223,7 @@ class KlausVoiceEngine:
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    env={**os.environ, "ORBI_SATZ": text.replace("\n", " ").replace("\0", "")[:8000]},
                 )
                 self._laufender_prozess = proc
             if not async_play:
@@ -1230,7 +1234,7 @@ class KlausVoiceEngine:
 
     def sprechen(self, text: str, async_play: bool = True) -> bool:
         """Liest Text vor: bevorzugt Klaus-Stimme, sonst Windows-SAPI."""
-        mp3 = self.mp3_erzeugen(text)
+        mp3 = None if isinstance(text, NurLokal) else self.mp3_erzeugen(text)
         if mp3:
             return self.abspielen_mp3(mp3, async_play=async_play)
         return self.abspielen_sapi_fallback(text, async_play=async_play)
@@ -1912,6 +1916,8 @@ class FullDuplexVoicePipeline:
 
     def _audio_erzeugen_sync(self, text: str) -> tuple[str, Any]:
         """Erzeugt Audio für einen Satz: PCM (Cache `.pcm`), sonst MP3 (Cache `.mp3`), sonst Windows-Stimme."""
+        if isinstance(text, NurLokal):
+            return ("sapi", text)
         eng = self.klaus_engine
         try:
             if self._pcm_ok():
@@ -2868,7 +2874,9 @@ class JarvisLiveSession:
 
         saetze: list[str] = []
         antwort = orbi_sitzung.antworten(text, saetze.append, None)
+        lokal = any(isinstance(s, NurLokal) for s in saetze)
         antwort = " ".join(saetze) or antwort
+        antwort = NurLokal(antwort) if lokal else antwort
 
         self._setze_zustand(LiveAnrufZustand.SPRECHEN, "Orbi antwortet …")
         klaus_engine.sprechen(antwort, async_play=True)

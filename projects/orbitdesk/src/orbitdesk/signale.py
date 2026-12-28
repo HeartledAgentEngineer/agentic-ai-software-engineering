@@ -372,13 +372,26 @@ def _claude_filtern(rate_limits: Any) -> dict:
     return sauber
 
 
+SPERRE_PAUSEN_S = (0.005, 0.01, 0.02, 0.04, 0.08, 0.1)      # zusammen gut eine Viertelsekunde
+
+
+def erneut_bei_sperre(tun: Callable[[], Any]) -> Any:
+    """Windows sperrt eine Datei, während sie ausgetauscht oder gelesen wird. Kurz warten statt den Fehler als Ergebnis zu nehmen (#551)."""
+    for pause in SPERRE_PAUSEN_S:
+        try:
+            return tun()
+        except PermissionError:
+            time.sleep(pause)
+    return tun()
+
+
 def _atomar_schreiben(datei: Path, inhalt: str) -> None:
     datei.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=datei.name + ".", suffix=".tmp", dir=datei.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(inhalt)
-        os.replace(tmp, datei)
+        erneut_bei_sperre(lambda: os.replace(tmp, datei))
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise

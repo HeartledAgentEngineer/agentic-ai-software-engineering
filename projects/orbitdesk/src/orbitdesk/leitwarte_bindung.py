@@ -11,6 +11,22 @@ def projekt(name: str) -> str:
     return "personal-ai-agent" if name in {"personal-ai", "personal_ai_agent"} else name
 
 
+# Chats, deren Thema anders heißt als das Projekt, an dem sie arbeiten.
+_CHAT_PROJEKTE = {"weiterbildung": "examtrainer", "readfree-mobile": "readfree"}
+
+
+def chat_projekt(thema: str) -> str:
+    """Projekt eines Chat-Themas, auch wenn der Chat anders heißt (#594)."""
+    name = projekt(thema)
+    return _CHAT_PROJEKTE.get(name, name)
+
+
+def chat_thema(ziel: str, themen: list[str]) -> str:
+    """Zuständiges Thema eines Projekts. Gibt es keines, der Projektname: Der Start legt es dann an. Leer = mehrdeutig."""
+    passend = [t for t in themen if projekt(t) == ziel] or [t for t in themen if chat_projekt(t) == ziel]
+    return passend[0] if len(passend) == 1 else "" if passend else ziel
+
+
 def zuordnung(issue: dict, lokal: dict[int, str]) -> tuple[str, str]:
     """Nur ausdrückliche Angaben. Widersprüche nie durch Priorisierung verdecken."""
     namen = [projekt(label.split(":", 1)[1]) for label in issue.get("labels") or []
@@ -32,7 +48,7 @@ def etikett(issue: dict) -> str:
 
 def arbeitsplatz(thema: str, baeume: list[dict]) -> str:
     """Nur ein stehender wt-<projekt> ist eine Startfreigabe. Fremde Belegung zählt mit."""
-    ziel = projekt(thema)
+    ziel = chat_projekt(thema)
     def gehoert(w):
         name = str(w.get("name") or "").lower()
         return name.startswith("wt-") and projekt(name[3:]) == ziel
@@ -43,7 +59,9 @@ def arbeitsplatz(thema: str, baeume: list[dict]) -> str:
         return "Feste Arbeitskopie fehlt."
     baum = treffer[0]
     if baum.get("gesperrt") or baum.get("branch") not in ("", "main", "detached"):
-        return f"{thema} ist gerade in Arbeit oder gesperrt. Kein zweiter Start."
+        if baum.get("gesperrt"):
+            return f"{thema} ist gerade gesperrt. Kein zweiter Start."
+        return f"{thema} ist noch in Arbeit: {baum['branch']} liegt im Arbeitsordner. Kein zweiter Start."
     return ""
 
 
@@ -63,7 +81,7 @@ STARTHINWEIS = ("Diese Liste ist nicht ganz aktuell. Starten geht trotzdem: "
 
 def issue_stand(board: dict) -> dict:
     """Karten, Zahlen und Startfreigabe stammen aus demselben lokalen Stand."""
-    from . import folgestart, issue_thema, projekt_folge
+    from . import chat_inspektor, folgestart, issue_thema, projekt_folge
 
     lokal = issue_thema.laden()
     themen = [t["thema"] for t in board.get("themen") or [] if isinstance(t, dict) and t.get("thema")]
@@ -75,8 +93,7 @@ def issue_stand(board: dict) -> dict:
     voll = projekt_folge.sperren(board)      # #200: Grenze für gleichzeitig arbeitende Projekte
     for i in board.get("issues") or []:
         ziel, grund = zuordnung(i, lokal)
-        passend = [t for t in themen if projekt(t) == ziel]
-        thema = passend[0] if len(passend) == 1 else ""
+        thema = chat_thema(ziel, themen) if ziel else ""
         if ziel:
             gruppen[ziel] = gruppen.get(ziel, 0) + 1
             if folgestart.sperrt((board.get("folgestarts") or {}).get(ziel)):
@@ -84,6 +101,8 @@ def issue_stand(board: dict) -> dict:
             elif baum_unklar:
                 grund = ("Weiter offen. Ob der Arbeitsplatz frei ist, lässt sich gerade nicht prüfen. "
                          "Neuer Versuch läuft automatisch.")
+            elif chat_inspektor.ist_sensibles_thema(ziel) or chat_inspektor.ist_sensibles_thema(thema):
+                grund = "Sensibles Projekt. Start nur direkt im zuständigen Chat."
             elif not thema:
                 grund = "Kein eindeutiges Chat-Thema."
             else:
@@ -95,10 +114,6 @@ def issue_stand(board: dict) -> dict:
     return dict(gesamt=sum(gruppen.values()) + ohne, ohne=ohne, projekte=gruppen, karten=karten,
                 verfuegbar=not any(str(f).startswith("issues:") for f in fehler),
                 stand_zeit=board.get("issues_zeit") or "", hinweis=_listen_hinweis(fehler))
-
-
-# Nur Anzeige. Ein abweichendes Chat-Thema ist keine Berechtigung zum Versand.
-_CHAT_PROJEKTE = {"weiterbildung": "examtrainer"}
 
 
 def signal_themen(projekte):
@@ -160,7 +175,7 @@ def startsperre(thema: str, nummer: int | None = None) -> str:
     from . import folgestart, issue_thema, leitwarte_daten as ld
 
     try:
-        if folgestart.sperrt(folgestart.status().get(projekt(thema))):
+        if folgestart.sperrt(folgestart.status().get(chat_projekt(thema))):
             return "Folgeauftrag vorgemerkt. Kein zweiter Start."
         repo = ld.repo_wurzel()
         if grund := arbeitsplatz(thema, ld.worktrees_lesen(repo)):
@@ -171,7 +186,7 @@ def startsperre(thema: str, nummer: int | None = None) -> str:
                                         "--json", "number,state,labels"], repo))
         issue = dict(nummer=roh["number"], labels=[l["name"] for l in roh["labels"]])
         if (roh["state"] != "OPEN" or issue["nummer"] != nummer
-                or zuordnung(issue, issue_thema.laden())[0] != projekt(thema)):
+                or zuordnung(issue, issue_thema.laden())[0] != chat_projekt(thema)):
             return "Issue geschlossen oder Projekt geändert. Kein Start."
     except Exception:  # Keine privaten Pfade oder GitHub-Fehler an den Browser geben.
         return "Issue oder Arbeitsbaum nicht prüfbar. Kein Start."

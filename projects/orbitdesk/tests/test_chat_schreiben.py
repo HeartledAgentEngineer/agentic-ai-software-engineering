@@ -95,3 +95,45 @@ def test_keine_funktion_ist_doppelt_vergeben():
     from collections import Counter
     namen = Counter(re.findall(r"^  (?:async )?function (\w+)", leitwarte_ui.render_js(), re.M))
     assert [n for n, zahl in namen.items() if zahl > 1] == []
+
+
+@pytest.mark.parametrize("geweckt", [True, False])
+def test_codex_quittung_pro_chat_auch_nach_wiederoeffnen(tmp_path, monkeypatch, geweckt):
+    from datetime import datetime, timezone
+    from orbitdesk import codex_daemon, codex_senden
+
+    datei = tmp_path / "synthetisch.jsonl"
+    datei.write_text("", encoding="utf-8")
+    monkeypatch.setattr(cm, "_datei", lambda h, s: datei)
+    monkeypatch.setattr(chat_inspektor, "agent_ausfuehrungs_status", lambda *a, **k: {"status": "rechnet"})
+    monkeypatch.setattr(chat_inspektor, "gebundene_sitzungen", lambda t, **k: [(t, "codex", SID)] if t == "probe" else [])
+    monkeypatch.setattr(codex_senden, "programm", lambda: "codex")
+    monkeypatch.setattr(codex_daemon, "sicherstellen", lambda exe: None)
+    aufrufe = []
+
+    def queue(args, **kw):
+        aufrufe.append(args[args.index("--message") + 1])
+        return SimpleNamespace(returncode=0, stderr="" if geweckt else "warning: could not resume thread")
+
+    monkeypatch.setattr(codex_senden.subprocess, "run", queue)
+    monkeypatch.setattr(chat_nachricht, "codex_rollout_pruefen", lambda *a, **k: False)
+    vorher = cm.stand("probe", "codex")
+    gesendet = cm.senden("probe", "codex", SID, "Nur Testinhalt")
+    status = "eingereiht" if geweckt else "wartet_auf_weckung"
+    assert gesendet["ok"] and gesendet["status"] == status
+    neu = cm.stand("probe", "codex", marke=vorher["marke"])
+    assert neu["unveraendert"] and neu["auftrag"]["status"] == status
+    assert "Nur Testinhalt" not in str(neu["auftrag"]) and neu["auftrag"]["zeit"]
+    assert cm.stand("probe", "codex")["auftrag"] == neu["auftrag"]
+
+    def zeile(text):
+        return json.dumps({"timestamp": datetime.now(timezone.utc).isoformat(), "type": "event_msg",
+                           "payload": {"type": "user_message", "message": text}}) + "\n"
+
+    datei.write_text(zeile("anderer Text"), encoding="utf-8")
+    assert cm.stand("probe", "codex")["auftrag"]["status"] == status
+    datei.write_text(zeile(aufrufe[0]), encoding="utf-8")
+    assert cm.stand("probe", "codex")["auftrag"]["status"] == "angekommen"
+    monkeypatch.setattr(chat_inspektor, "gebundene_sitzungen", lambda t, **k: [(t, "codex", SID[:-1] + "8")])
+    assert not cm.stand("probe", "codex").get("auftrag")
+    assert len(aufrufe) == 1

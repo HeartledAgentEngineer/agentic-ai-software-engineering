@@ -29,6 +29,8 @@ CHAT_TITEL = "### Aus dem bisherigen Chat"
 _CHAT = re.compile(re.escape(CHAT_TITEL) + r"\r?\n.*?(?=" + re.escape(ENDE) + ")", re.S)
 WUENSCHE, ZEICHEN_MAX, ZEILEN_MAX = 3, 4000, 3000
 RUHE = timedelta(minutes=5)
+RUHE_LIMIT = timedelta(seconds=20)       # #545: Claude Code hat das Limit selbst gemeldet, der Chat kann nicht weiterschreiben
+LIMIT_NACHLAUF = timedelta(seconds=3)    # so lange nach der Meldung darf noch die Fehlerzeile selbst im Protokoll landen
 RUHE_ARBEITET = timedelta(minutes=30)      # meldete der Chat zuletzt „arbeitet“, kann noch ein langer Test laufen
 CODE_PROGRAMME = ("claude", "codex", "agy")
 ZURUECK = "Chatteil zurückgehalten"
@@ -307,7 +309,10 @@ def vor_zustellung(thema: str, ziel: str, repo: Path | None) -> bool:
 
 def _ruhig(von: str, sitzung: str, datei: Path, w: dict[str, Any] | None, jetzt: datetime) -> str:
     """Grund, warum der alte Chat vielleicht noch schreibt; leer, wenn alle Belege Ruhe zeigen."""
-    if jetzt - datetime.fromtimestamp(datei.stat().st_mtime, timezone.utc) < RUHE:
+    zuletzt = datetime.fromtimestamp(datei.stat().st_mtime, timezone.utc)
+    limit = status.limit_seit(von, sitzung)
+    im_limit = limit is not None and zuletzt - limit < LIMIT_NACHLAUF      # danach kam im Chat nichts mehr
+    if jetzt - zuletzt < (RUHE_LIMIT if im_limit else RUHE):
         return "Der alte Chat war eben noch aktiv"
     gemeldet = status.lesen(von, sitzung)
     if gemeldet and gemeldet[0] == status.ARBEITET and jetzt - gemeldet[1] < RUHE_ARBEITET:

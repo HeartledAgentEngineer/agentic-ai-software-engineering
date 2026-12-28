@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
-from . import modi, protokoll, signale, umgebungsvariablen
+from . import modi, protokoll, signale, umgebungsvariablen, zustand
 
 SERVER_DATEI = "agy-server.json"
 TIMEOUT_SEKUNDEN = 45
@@ -38,6 +38,34 @@ ENV_SCHLUESSEL = (
 )
 UUID_MUSTER = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 Lauf = Callable[[list[str], dict[str, str], int], tuple[int, str]]
+# #547: Antigravity zählt Gemini und GPT/Claude getrennt. Das Modell steht beim Anlegen fest, ein laufender Chat lässt sich nicht umstellen.
+# Sonnet statt Opus, weil das zweite Kontingent klein ist.
+MODELL_JE_GRUPPE = {"gemini": "pro", "claude": "claude-sonnet-5-5-medium"}
+
+
+def chats_datei() -> Path:
+    return signale.daten_ordner() / "agy_chats.json"
+
+
+def _chats_lesen() -> dict[str, str]:
+    try:
+        roh = json.loads(chats_datei().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {k: g for k, g in roh.items() if g in MODELL_JE_GRUPPE} if isinstance(roh, dict) else {}
+
+
+def chat_gruppe(kennung: str) -> str:
+    """Welches Kontingent dieser Chat verbraucht. Ohne Vermerk Gemini, denn nur OrbitDesk legt Chats mit Claude an."""
+    return _chats_lesen().get(kennung, "gemini")
+
+
+def chat_gruppe_merken(kennung: str, gruppe: str) -> None:
+    """Vor der ersten Nutzung vermerken. Fehler gehen an den Aufrufer: Ohne Vermerk gälte der Chat als Gemini."""
+    if gruppe not in MODELL_JE_GRUPPE:
+        raise ValueError(f"Unbekannte Antigravity-Gruppe: {gruppe!r}")
+    with zustand.sperre():
+        signale._atomar_schreiben(chats_datei(), json.dumps({**_chats_lesen(), kennung: gruppe}))
 
 
 def server_pfad(datei: Path | None = None) -> Path:

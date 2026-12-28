@@ -148,7 +148,7 @@ def wecken(repo: Path, z: dict[str, Any], freigaben: dict[str, str], offene: set
     z = {**z, "phase": "versand"}
     name = fd.anzeige.MASTER_NAMEN.get(ziel[0], ziel[0])
     try:
-        ergebnis = chat_nachricht.senden(*ziel, thema, nachricht(z, p["branch"]), hintergrund=True, als_user=ziel[0] == "agy")
+        ergebnis = chat_nachricht.senden(*ziel, fd._chat(thema), nachricht(z, p["branch"]), hintergrund=True, als_user=ziel[0] == "agy")
     except Exception:  # noqa: BLE001 - ob etwas ankam, ist offen; nicht wiederholen
         ergebnis = None
     if ergebnis is not None and ergebnis.ok:

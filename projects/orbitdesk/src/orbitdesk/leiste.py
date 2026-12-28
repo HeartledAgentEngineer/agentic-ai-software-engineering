@@ -33,11 +33,12 @@ import pystray
 from . import aktivierung, leiste_auftrag
 from . import (anzeige, assistent, assistent_vorgaenge, automatik, claude_anmeldung, claude_messen, claude_vorlauf,
                codex_daemon, codex_messen, fenster_modell, kaskade, master_folgt, modi,
-               modelle, paare, rollen, signale, sprach_zentrale, symbol, vorgaenge, zustand)
+               modelle, paare, rollen, signale, sprach_zentrale, status, symbol, vorgaenge, zustand)
 
 
 TAKT_SEKUNDEN = 60
 AUFTRAG_TAKT_SEKUNDEN = 1       # Aufträge aus den Einstellungen im Hauptfenster (#393)
+LIMIT_NACHMESSEN = (25, 330)   # #545: Sekunden nach einer Limit-Meldung; die zweite Messung, falls eben noch geschrieben wurde
 ASSISTENT_TAKT_SEKUNDEN = 10   # Wechselassistent: fortsetzen für jeden offenen Vorgang
 MODELLE_TAKT_SEKUNDEN = 1800   # automatischer Katalogabgleich höchstens alle 30 Minuten
 CODEX_TAKT_SEKUNDEN = 60       # aktive Codex-Messung (`codex_messen`, rund 1,5 s, keine Tokens) jede Minute
@@ -97,6 +98,8 @@ class Leiste:
         self._assistent_sperre = threading.Lock()
         self._hinweis_gemeldet: set[tuple[str, str]] = set()   # (Vorgang, Ereignis) – nur im Speicher
         self._automatik_sperre = threading.Lock()
+        self._limit_gemessen: set[tuple[str, datetime, int]] = set()   # #545: erledigte Nachmessungen je Chat
+        self._limit_zuletzt: datetime | None = None
         self._automatik_staende: list[automatik.Stand] = []
         self._bestaetigung_sperre = threading.Lock()
         self._modelle_sperre = threading.Lock()
@@ -498,6 +501,30 @@ class Leiste:
             if self._stopp.wait(ASSISTENT_TAKT_SEKUNDEN):
                 break
             self._assistent_schritt()
+            self._limit_meldung_pruefen()
+
+    def _limit_meldung_pruefen(self, jetzt: datetime | None = None) -> bool:
+        """#545: Meldet ein Claude-Chat „Limit erreicht“, wird sofort gemessen. Über den Wechsel entscheidet nur die Messung."""
+        jetzt = jetzt or datetime.now(timezone.utc)
+        try:
+            meldungen = status.limit_meldungen("claude", jetzt - timedelta(seconds=2 * LIMIT_NACHMESSEN[-1]))
+        except Exception as fehler:  # noqa: BLE001 - der Takt darf nie stehen bleiben
+            _protokoll(f"Limit-Meldung nicht lesbar ({type(fehler).__name__})")
+            return False
+        # Jeder Chat hat seine eigenen Nachmessungen. Fallen mehrere zusammen, genügt eine Messung für alle.
+        faellig = {(name, zeit, s) for name, zeit in meldungen.items() for s in LIMIT_NACHMESSEN if (jetzt - zeit).total_seconds() >= s}
+        neu = faellig - self._limit_gemessen
+        if not neu:
+            self._limit_gemessen &= faellig
+            return False
+        if self._429_aktiv:
+            return False      # der Anbieter sperrt gerade die Messung; sie bleibt offen, bis die Sperre endet
+        if self._limit_zuletzt is not None and 0 <= (jetzt - self._limit_zuletzt).total_seconds() < LIMIT_NACHMESSEN[0]:
+            return False      # eben erst gemessen; bleibt offen und kommt im nächsten Takt
+        self._limit_gemessen, self._limit_zuletzt = faellig, jetzt
+        _protokoll("Claude meldet das Limit – Kontingent wird sofort nachgemessen")
+        self._messung_angefordert.set()
+        return True
 
     def _assistent_schritt(self, jetzt: datetime | None = None) -> None:
         """Ein Durchlauf: `fortsetzen` je offenem Vorgang, Menü bei Phasenwechsel, Hinweise. Wirft nie."""

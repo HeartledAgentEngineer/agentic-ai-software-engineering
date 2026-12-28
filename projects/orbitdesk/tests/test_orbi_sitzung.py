@@ -834,8 +834,19 @@ def _karte_plan(harness="codex", thema="typefree"):
                                                    "harness": harness}}]
 
 
+@pytest.fixture
+def freie_karte(monkeypatch):
+    """Zuständigkeit und Kontingent sind frei. Den Weg selbst prüft test_projektstart."""
+    from orbitdesk import fortsetzen, modi as m
+    monkeypatch.setattr(fortsetzen, "karte", lambda t, n, a, h="": fortsetzen.Eintrag(t, n, ziel=h or "codex", lage="frei", auftrag=a))
+    monkeypatch.setattr(m, "lesen", lambda *a, **k: {"typefree": 1})
+    gestartet = []
+    monkeypatch.setattr(fortsetzen, "_einen_starten", lambda e: gestartet.append((e.ziel, e.projekt, e.auftrag)) or ("gesendet", "zugestellt"))
+    return gestartet
+
+
 @pytest.mark.parametrize("fehler", [False, True])
-def test_karte_plan_prueft_beim_ja_erneut(welt, monkeypatch, fehler):
+def test_karte_plan_prueft_beim_ja_erneut(welt, freie_karte, monkeypatch, fehler):
     from orbitdesk import leitwarte_daten as ld
     monkeypatch.setattr(ld, "repo_wurzel", lambda: None)
     baeume = []
@@ -848,38 +859,32 @@ def test_karte_plan_prueft_beim_ja_erneut(welt, monkeypatch, fehler):
     assert orbi_sitzung.plan_vorschlagen("Starte Issue #7.", _karte_plan(), lambda s: None)["wartet"]
     baeume.append(dict(name="wt-typefree", projekt="typefree", branch="fix/typefree-extern-3"))
     antwort, _ = welt.sag("ja")
-    assert ("nicht prüfbar" if fehler else "gerade in Arbeit") in antwort and "intern" not in antwort
+    assert ("nicht prüfbar" if fehler else "noch in Arbeit") in antwort and "intern" not in antwort and not freie_karte
     assert orbi_sitzung.sitzung().ausstehend is None
 
 
-def test_karte_plan_wartet_auf_ja_und_sendet_erst_dann(welt, monkeypatch):
-    from orbitdesk import chat_nachricht
+def test_karte_plan_wartet_auf_ja_und_sendet_erst_dann(welt, freie_karte, monkeypatch):
     from orbitdesk import leitwarte_daten as ld
     monkeypatch.setattr(ld, "repo_wurzel", lambda: None)
     monkeypatch.setattr(ld, "worktrees_lesen", lambda _: [dict(name="wt-typefree", projekt="", branch=""),
                                                        dict(name="wt-anderes", projekt="anderes", branch="fix/anderes-x")])
     monkeypatch.setattr(ld, "_ausfuehren", lambda *a:
                         '{"number":7,"state":"OPEN","labels":[{"name":"projekt:typefree"}]}')
-    gesendet = []
-    monkeypatch.setattr(chat_inspektor, "ist_sensibles_thema", lambda t: False)
-    monkeypatch.setattr(chat_inspektor, "gebundene_sitzung", lambda thema, harness=None: (harness, "s-1"))
-    monkeypatch.setattr(chat_nachricht, "senden", lambda h, s, t, n: gesendet.append((h, s, t, n))
-                        or SimpleNamespace(ok=True, meldung="zugestellt"))
     saetze: list[str] = []
     erg = orbi_sitzung.plan_vorschlagen("Starte Issue #7 in typefree mit Codex.", _karte_plan(), saetze.append)
-    assert erg["wartet"] is True and gesendet == []                 # nichts geht ohne „ja“ raus
+    assert erg["wartet"] is True and freie_karte == []               # nichts geht ohne „ja“ raus
     assert erg["schritte"][0]["werkzeug"] == "chat_anweisen" and saetze
     assert welt.modell.payloads == []                                # kein Modellaufruf für den Kartenstart
     welt.sag("ja")
-    assert gesendet == [("codex", "s-1", "typefree", "Bitte übernimm Issue #7.")]
+    assert freie_karte == [("codex", "typefree", "Bitte übernimm Issue #7.")]
 
 
-def test_karte_plan_nein_verwirft(welt, monkeypatch):
+def test_karte_plan_nein_verwirft(welt, freie_karte, monkeypatch):
     from orbitdesk import chat_nachricht
     monkeypatch.setattr(chat_nachricht, "senden", lambda *a: pytest.fail("darf nicht senden"))
     assert orbi_sitzung.plan_vorschlagen("Starte Issue #7.", _karte_plan(), lambda s: None)["wartet"] is True
     antwort, _ = welt.sag("nein")
-    assert "verworfen" in antwort
+    assert "verworfen" in antwort and not freie_karte
     assert orbi_sitzung.sitzung().ausstehend is None
 
 

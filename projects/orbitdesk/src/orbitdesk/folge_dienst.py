@@ -5,11 +5,14 @@ import argparse
 import json
 import re
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 
-from . import anzeige, besitz, chat_inspektor, chat_nachricht, folgestart as fs, kaskade, leitwarte_aktivitaet
-from . import leitwarte_bindung as bindung, leitwarte_daten as ld, paare, projekt_folge
+from . import anzeige, besitz, chat_inspektor, chat_nachricht, claude_wecken, folgestart as fs, kaskade, leitwarte_aktivitaet
+from . import leitwarte_bindung as bindung, leitwarte_daten as ld, modi, paare, projekt_folge
+
+BEGINN_FRIST = 600.0      # so lange darf ein Chat nach der Quittung brauchen, bis er sichtbar arbeitet
 
 
 def mergebeleg(repo, r, run=ld._ausfuehren):
@@ -36,7 +39,7 @@ def abraeumen(repo: Path, wt: Path, r: dict, branch: str, merge: str, run=ld._au
     def git(*args, cwd=wt):
         return run(["git", *args], cwd).strip()
 
-    if (wt.name != "wt-" + r["projekt"] or wt.resolve() == repo.resolve()
+    if (not wt.name.startswith("wt-") or bindung.projekt(wt.name[3:]) != r["projekt"] or wt.resolve() == repo.resolve()
             or Path(git("rev-parse", "--show-toplevel")).resolve() != wt.resolve()
             or git("rev-parse", "--path-format=absolute", "--git-common-dir") !=
             git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=repo)):
@@ -68,9 +71,26 @@ def abraeumen(repo: Path, wt: Path, r: dict, branch: str, merge: str, run=ld._au
     return main
 
 
+def _chat(projekt):
+    """Thema des Chats zu einem Projekt, auch wenn er anders heißt (#594)."""
+    try:
+        return bindung.chat_thema(projekt, sorted(modi.lesen())) or projekt
+    except Exception:  # noqa: BLE001 - Themenliste nicht lesbar: unter dem Projektnamen weiter prüfen
+        return projekt
+
+
+def _ordner(projekt, baeume):
+    """Der eine stehende Arbeitsordner. Sein Name darf eine bekannte Kurzform sein, etwa wt-personal-ai (#594)."""
+    namen = [w["name"] for w in baeume if w["name"].startswith("wt-") and bindung.projekt(w["name"][3:]) == projekt]
+    if len(namen) != 1 or any(bindung.projekt(w["projekt"] or "") == projekt and w["name"] != namen[0] for w in baeume):
+        raise fs.Warten("Mehrere Arbeitskopien" if baeume else "Arbeitsordner fehlt")
+    return Path.home() / ".cisim" / namen[0]
+
+
 def _bindung(repo, thema, freigegeben=False):
     # #200, #432: Der Schalter je Projekt ist eine eigene Freigabe. Der Wechsel bei Limit muss dafür nicht an sein.
     auto = freigegeben or fs.automatisch(thema)
+    thema = _chat(thema)
     if chat_inspektor.ist_sensibles_thema(thema) or not (auto or anzeige.automatik_an()):
         raise fs.Warten("Automatik nicht freigegeben")
     paar = [p for p in (paare.lesen() if auto else paare.aktive()) if p.thema == thema]
@@ -88,6 +108,13 @@ def _bindung(repo, thema, freigegeben=False):
 
 def _bereit(ziel, thema):
     st = chat_inspektor.agent_ausfuehrungs_status(*ziel, thema=thema)
+    if ziel[0] == "claude" and not st.get("aktiv") and st.get("status") != "bereit":
+        # #597: Nach fünf Minuten Ruhe gilt ein Claude-Chat als inaktiv. Ruht oder schläft er nur, kann er den Auftrag trotzdem bekommen.
+        lage = claude_wecken.lage(ziel[1])
+        if lage in ("ruht", "beendet"):
+            return
+        if lage == "wartet":
+            raise fs.Warten("Chat wartet auf dich")
     if st.get("aktiv") or st.get("status") != "bereit":
         raise fs.Warten("Zielchat noch nicht bereit")
 
@@ -132,22 +159,24 @@ def _stand(repo, r):
         if fs.bindungsbeleg(ziel) != r["empfang"]:
             raise fs.Warten("Chatbindung geändert · Arbeitsbeginn unbestätigt")
         if not chat_inspektor.agent_ausfuehrungs_status(*ziel, thema=thema).get("aktiv"):
-            raise fs.Warten("Quittiert · wartet auf Arbeitsbeginn")
+            zu_lange = bool(r["empfang_zeit"]) and time.time() - datetime.fromisoformat(r["empfang_zeit"]).timestamp() > BEGINN_FRIST
+            raise fs.Warten("Angenommen, aber nicht begonnen · der Chat wartet vermutlich auf dich" if zu_lange
+                            else "Quittiert · wartet auf Arbeitsbeginn")
         aktiv = [a for a in aktiv if chat_inspektor._HARNESS_KANONISCH.get(a["harness"].lower()) == ziel[0]]
         return dict(worktrees=baeume, aktivitaet=aktiv,
                     issues=[dict(nummer=r["ziel"], labels=["projekt:" + thema])])
     if r.get("erlaubt") == fs.ALLE:
         _frei(ziel[0], thema)
     branch, merge = mergebeleg(repo, r)
-    if any(a["thema"] == thema for a in aktiv):
+    if any(bindung.chat_projekt(a["thema"]) == thema for a in aktiv):
         raise fs.Warten("Arbeitsphase noch aktiv")
     _bereit(ziel, thema)
-    wt = Path.home() / ".cisim" / ("wt-" + thema)
-    if any(bindung.projekt(w["projekt"]) == thema and w["name"] != wt.name for w in baeume):
-        raise fs.Warten("Mehrere Arbeitskopien")
-    issues = json.loads(ld._ausfuehren(["gh", "issue", "list", "--state", "open", "--label", "projekt:" + thema,
-                                       "--limit", "500", "--json", "number,labels"], repo))
-    if len(issues) >= 500 or any(i["number"] == r["issue"] for i in issues):
+    wt = _ordner(thema, baeume)
+    # #594: Etiketten schreiben den Projektnamen auch mit Unterstrich, deshalb hier vergleichen und nicht bei GitHub filtern.
+    alle = json.loads(ld._ausfuehren(["gh", "issue", "list", "--state", "open", "--limit", "500", "--json", "number,labels"], repo))
+    issues = [i for i in alle if any(l["name"].lower().startswith("projekt:") and bindung.projekt(l["name"][8:].lower()) == thema
+                                     for l in i["labels"])]
+    if len(alle) >= 500 or any(i["number"] == r["issue"] for i in issues):
         raise fs.Warten("Issue-Liste nicht abgeschlossen")
     r["hauptstand"] = abraeumen(repo, wt, r, branch, merge)
     r["bindung"] = ziel
@@ -156,45 +185,78 @@ def _stand(repo, r):
                 gelandet=[dict(nummer=r["pr"], projekt=thema, branch=branch)])
 
 
+def _quittung(projekt, pr, nr) -> str:
+    """Steht so in genau einem Auftrag und erkennt ihn wieder."""
+    return f"quittieren {projekt} {pr} {nr}."
+
+
+def _vor_dem_senden(repo, r):
+    """Letzte Prüfung nach der Reservierung. Hier ist noch nichts verschickt, deshalb gibt jeder Abbruch den Auftrag wieder frei (#630)."""
+    thema = r["projekt"]
+    try:
+        ziel = _bindung(repo, thema)
+        if ziel != r["bindung"]:
+            raise fs.Warten("Zuständigkeit hat gerade gewechselt")
+        _bereit(ziel, thema)
+        wt = _ordner(thema, ld.worktrees_lesen(repo))
+        if (ld._ausfuehren(["git", "status", "--porcelain"], wt).strip()
+                or ld._ausfuehren(["git", "branch", "--show-current"], wt).strip()
+                or ld._ausfuehren(["git", "rev-parse", "HEAD"], wt).strip() != r["hauptstand"]):
+            raise fs.Warten("Arbeitskopie oder Chat noch belegt")
+        return ziel, wt
+    except fs.Warten as exc:
+        raise fs.NichtGesendet(str(exc)) from None
+    except Exception:  # noqa: BLE001 - keine privaten Fehlertexte
+        raise fs.NichtGesendet("Prüfung fehlgeschlagen · nächster Versuch folgt") from None
+
+
 def _senden(repo, r, nr):
     thema = r["projekt"]
-    ziel = _bindung(repo, thema)
-    if ziel != r["bindung"]:
-        return False
-    _bereit(ziel, thema)
-    wt = Path.home() / ".cisim" / ("wt-" + thema)
-    if (ld._ausfuehren(["git", "status", "--porcelain"], wt).strip()
-            or ld._ausfuehren(["git", "branch", "--show-current"], wt).strip()
-            or ld._ausfuehren(["git", "rev-parse", "HEAD"], wt).strip() != r["hauptstand"]):
-        return False
+    ziel, wt = _vor_dem_senden(repo, r)
     text = (f"OrbitDesk Folgeauftrag nach PR #{r['pr']}. Prüfe die Zuständigkeit für {thema} und Issue #{nr}. "
             f"Quittiere bei gültiger Bindung im OrbitDesk-Paket mit "
-            f"python -m orbitdesk.folge_dienst quittieren {thema} {r['pr']} {nr}. "
-            f"Nur bei erfolgreicher Quittung Issue #{nr} gemäß AGENTS.md im bestehenden wt-{thema} bearbeiten. "
-            f"Der Branch muss mit -{nr} enden. Bei Konflikten stoppen. Keine zweite Arbeitskopie.")
-    versand = chat_nachricht.senden(*ziel, thema, text, hintergrund=True, als_user=ziel[0] == "agy")
+            f"python -m orbitdesk.folge_dienst {_quittung(thema, r['pr'], nr)} "
+            f"Nur bei erfolgreicher Quittung Issue #{nr} gemäß AGENTS.md im bestehenden {wt.name} bearbeiten. "
+            f"Der Branch muss mit -{nr} enden. Keine zweite Arbeitskopie. "
+            "Das Programm-Etikett am Issue (etwa claude-pc) ist keine Belegung: Es zählt die Quittung, passe das Etikett selbst an. "
+            "Stoppe nur, wenn die Quittung scheitert, ein fremder Branch im Ordner liegt oder Arbeit verloren ginge. "
+            "Sonst nicht nachfragen, sondern beginnen und Offenes ins Issue schreiben.")
+    versand = chat_nachricht.senden(*ziel, _chat(thema), text, hintergrund=True, als_user=ziel[0] == "agy")
     return versand.status if versand.ok else "fehler"
 
 
 def _weckung(repo, r) -> str:
-    """#425: Ein versandter, aber nie abgeholter Auftrag sagt nach einer Minute, woran es liegt. Kein zweiter Versand."""
+    """#425, #562: Vor jedem Weck-Check Zuordnung und Belegung prüfen; keinen Doppelstart bei fremdem Issue auslösen."""
+    baeume = ld.worktrees_lesen(repo)
+    aktives_issue, branch = fs._aktives_issue_im_baum(r["projekt"], {"worktrees": baeume})
+    if branch and aktives_issue != r.get("ziel"):
+        return "Überholt · anderes Issue im Arbeitsordner"
     ziel = _bindung(repo, r["projekt"])
     if ziel[0] != "claude" or fs.bindungsbeleg(ziel) != r["empfang"]:
         return ""
-    stand = chat_nachricht.nachricht_stand(ziel[1])
+    # #630: Nur dieser Auftrag zählt. Das „abgeholt“ einer anderen Nachricht sagt über ihn nichts.
+    stand = chat_nachricht.nachricht_stand(ziel[1], enthaelt=_quittung(r["projekt"], r["pr"], r["ziel"]))
     return stand["meldung"] if stand.get("status") in ("wartet_auf_weckung", "abgeholt") else ""
+
+
+def _auf_main(repo: Path) -> bool:
+    return ld._ausfuehren(["git", "branch", "--show-current"], repo).strip() == "main"
 
 
 def beobachten(stop: threading.Event):
     """Eigener Takt im Webprozess. Ohne explizite Freigabe kein GitHub- oder Agentenaufruf."""
     while not stop.wait(30):
         try:
-            from . import landung, weiter_wenn_frei      # erst hier, weil beide die Prüfungen dieses Moduls benutzen
+            from . import codex_ziel, landung, weiter_wenn_frei      # erst hier, weil sie die Prüfungen dieses Moduls benutzen
+            try:
+                codex_ziel.takt(ld.repo_wurzel(), darf=lambda: _auf_main(ld.repo_wurzel()))      # der Knopf braucht auch ohne Automatik Daten
+            except Exception:
+                pass      # Ziele nicht lesbar: der letzte Stand bleibt stehen
             if not fs.status() and not projekt_folge.weiter() and not projekt_folge.landen() \
                     and not weiter_wenn_frei.offen():
                 continue
             repo = ld.repo_wurzel()
-            if ld._ausfuehren(["git", "branch", "--show-current"], repo).strip() != "main":
+            if not _auf_main(repo):
                 continue
             try:
                 nach_merge(repo)
@@ -208,7 +270,8 @@ def beobachten(stop: threading.Event):
                 weiter_wenn_frei.takt(repo)
             except Exception:
                 pass
-            fs.takt(lambda r: _stand(repo, r), lambda r, nr: _senden(repo, r, nr), lambda r: _weckung(repo, r))
+            fs.takt(lambda r: _stand(repo, r), lambda r, nr: _senden(repo, r, nr),
+                    lambda r: _weckung(repo, r), lambda _r: {"worktrees": ld.worktrees_lesen(repo)})
         except Exception:
             continue  # Keine privaten Fehlertexte und keine Wiederholung reservierter Sendungen.
 

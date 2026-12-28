@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from . import (agy_senden, assistent_vorgaenge as av, chat_inspektor, chat_nachricht, chat_zuordnung, kaskade, matrix_konfiguration,
+from . import (agy_senden, assistent_vorgaenge as av, chat_inspektor, chat_nachricht, chat_zuordnung, kaskade, leitwarte_bindung, matrix_konfiguration,
                modi, orbi_aufgabe, paare, signale, zusammenhang, zustand)
 
 NAME = {"claude": "Claude", "codex": "Codex", "agy": "Antigravity", "hermes": "Hermes"}
@@ -67,6 +67,7 @@ class Eintrag:
     wechsel: str = ""           # bisher zuständiges Programm, wenn es wechselt
     fest: bool = False          # der fest gewählte Master ändert sich dadurch
     grund: str = ""             # warum es übersprungen wird
+    auftrag: str = ""           # fester Text einer Auftragskarte (#594), sonst entsteht er aus Branch und Ziel
 
 
 def _norm(text: str) -> str:
@@ -258,6 +259,47 @@ def vorschau(board: dict[str, Any], programm: str = "", projekt: str = "") -> li
     return ergebnis
 
 
+def karte(thema: str, nummer: int, auftrag: str, programm: str = "") -> Eintrag:
+    """Neue Aufgabe in einem freien Arbeitsordner (#594). Ohne Vorgabe das zuständige Programm, sonst das erste freie,
+    notfalls mit neuem Chat. Ändert nichts."""
+    e = Eintrag(thema, nummer, auftrag=auftrag)
+    if chat_inspektor.ist_sensibles_thema(thema):
+        return replace(e, grund="das Projekt ist sensibel")
+    if not _NAME_MUSTER.fullmatch(thema):
+        return replace(e, grund="der Projektname ist nicht eindeutig")
+    if _offene_frage(thema):
+        return replace(e, grund="eine Rückfrage wartet noch auf deine Antwort")
+    gewaehlt = _ziel(e, programm)
+    if programm or not gewaehlt.grund or modi.profil(thema).master in NAME:
+        return gewaehlt
+    for h in (h for h in matrix_konfiguration.kaskade_reihenfolge(thema) if h != "hermes"):
+        neu = _ziel(e, h)
+        if not neu.grund:
+            return neu
+    return gewaehlt
+
+
+def karte_text(e: Eintrag) -> str:
+    """Ansage vor dem „ja“: Programm, neuer Chat und Wechsel der Zuständigkeit."""
+    if e.grund:
+        return f"#{e.nummer} in {e.projekt} kann gerade nicht starten: {e.grund}. Ich habe nichts gestartet."
+    teile = [f"#{e.nummer} in {e.projekt} mit {NAME[e.ziel]} starten ({e.lage})"]
+    if e.neu:
+        teile.append(f"dafür lege ich einen neuen {NAME[e.ziel]}-Chat an")
+    if e.wechsel:
+        teile.append(f"übernimmt von {NAME[e.wechsel]}" + (", der feste Master wechselt mit" if e.fest else ""))
+    return ", ".join(teile) + ". Soll ich?"
+
+
+def karte_starten(thema: str, nummer: int, auftrag: str, programm: str = "") -> tuple[bool, str]:
+    """Nach dem „ja“: Ziel neu prüfen, zuständig machen, Chat wecken. Die Belegung prüft der Aufrufer unmittelbar davor."""
+    e = karte(thema, nummer, auftrag, programm)
+    if e.grund:
+        return False, karte_text(e)
+    status, text = _einen_starten(e)
+    return status == "gesendet", f"#{nummer} in {thema}, {NAME[e.ziel]}: {text}."
+
+
 def _seit(minuten: int | None) -> str:
     if minuten is None:
         return "Wartezeit unbekannt"
@@ -293,6 +335,8 @@ def vorschau_text(eintraege: list[Eintrag]) -> tuple[str, list[Eintrag]]:
 
 def _auftragstext(e: Eintrag) -> str:
     from . import leitwarte_daten as ld, ziele
+    if e.auftrag:
+        return e.auftrag
     try:
         ziel = ziele.goal_lesen(e.projekt)
     except Exception:  # noqa: BLE001 - ein unlesbares Ziel steht dann nicht dabei
@@ -305,7 +349,7 @@ def _auftragstext(e: Eintrag) -> str:
               "Keine zweite Arbeitskopie. Ist etwas unklar, halte an und frage.")
 
 
-def _fenster(h: str, projekt: str, sitzung: str, ordner: str) -> None:
+def _fenster(h: str, projekt: str, sitzung: str, ordner: str, nummer: int | None = None) -> None:
     """Neuer, sichtbarer Chat im Arbeitsordner. Fester Text ohne Issue-Titel, ohne Schlüssel in der Umgebung (kein API-Verbrauch)."""
     from . import terminal_backend
     import shutil
@@ -314,13 +358,22 @@ def _fenster(h: str, projekt: str, sitzung: str, ordner: str) -> None:
         raise OSError("Programm fehlt")
     text = (f"Fuehre das Projekt {projekt} in diesem Arbeitsordner fort. Lies zuerst AGENTS.md, die Zustaendigkeit und die Uebergabenotiz des "
             "Projekts, dann git status. Nichts verwerfen, keine zweite Arbeitskopie.")
+    if nummer:
+        text = (f"Uebernimm Issue #{nummer} im Projekt {projekt}. Lies zuerst AGENTS.md, die Zustaendigkeit, die Uebergabenotiz und das Issue auf "
+                "GitHub. Belege das Issue, starte den Branch mit werkzeuge/auftrag.py und arbeite nur in diesem Arbeitsordner.")
     args = [exe, "--session-id", sitzung, text] if h == "claude" else [exe, "-C", ordner, text]
     subprocess.Popen(args, cwd=ordner, env=terminal_backend.umgebung_bauen(), creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
 
 
 def _ordner(e: Eintrag) -> str:
-    from . import leitwarte_daten as ld
-    pfade = [w["pfad"] for w in ld.worktrees_lesen(ld.repo_wurzel(), lokal=True) if w["name"] == e.worktree and w["branch"] == e.branch]
+    from . import leitwarte_bindung as lb, leitwarte_daten as ld
+    baeume = ld.worktrees_lesen(ld.repo_wurzel(), lokal=True)
+    if e.auftrag:       # neue Aufgabe: der eine freie Arbeitsordner des Projekts
+        if lb.arbeitsplatz(e.projekt, baeume):
+            raise OSError("Arbeitsordner belegt")
+        pfade = [w["pfad"] for w in baeume if w["name"].lower().startswith("wt-") and lb.projekt(w["name"][3:]) == lb.chat_projekt(e.projekt)]
+    else:
+        pfade = [w["pfad"] for w in baeume if w["name"] == e.worktree and w["branch"] == e.branch]
     if len(pfade) != 1 or not os.path.isdir(pfade[0]):
         raise OSError("Arbeitsordner fehlt")
     return pfade[0]
@@ -333,9 +386,13 @@ def _neuer_chat(e: Eintrag, fenster: Callable[..., None] = _fenster) -> tuple[st
         if not sid:
             return "fehler", "Antigravity hat keinen neuen Chat angelegt."
         chat_zuordnung.bestaetigen("agy", sid, e.projekt)
+        if e.auftrag:       # der neue Chat kennt bisher nur das Projekt, nicht die Aufgabe
+            erg = chat_nachricht.senden("agy", sid, e.projekt, e.auftrag, praefix="Orbi", hintergrund=True, als_user=True)
+            if not erg.ok:
+                return "unklar", "neuer Antigravity-Chat angelegt, der Auftrag kam aber nicht nachweislich an. Bitte dort nachsehen"
         return "gesendet", "neuer Antigravity-Chat angelegt"
     sid = str(uuid.uuid4())
-    fenster(e.ziel, e.projekt, sid, _ordner(e))
+    fenster(e.ziel, e.projekt, sid, _ordner(e), *([e.nummer] if e.auftrag else []))
     if e.ziel == "claude":
         chat_zuordnung.bestaetigen("claude", sid, e.projekt)
         return "gesendet", "neuer Claude-Chat in einem eigenen Fenster geöffnet"
@@ -443,7 +500,7 @@ def belege(board: dict[str, Any]) -> str:
         if alter is None or alter > 24 * 3600 or chat_inspektor.ist_sensibles_thema(projekt):
             continue
         h = z.get("programm", "")
-        name, platz = NAME.get(h, "?"), (board.get("belegungen") or {}).get(projekt) or {}
+        name, platz = NAME.get(h, "?"), (board.get("belegungen") or {}).get(leitwarte_bindung.chat_projekt(projekt)) or {}
         signal = _alter(platz.get("zeit")) if platz.get("status") == "aktiv" else None
         kanon = chat_inspektor._HARNESS_KANONISCH.get(str(platz.get("harness") or "").lower())
         if signal is not None and signal < alter and kanon == h:
