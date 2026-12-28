@@ -8,6 +8,7 @@ import subprocess
 import threading
 import urllib.error
 import urllib.request
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -66,6 +67,18 @@ def test_beispielaufgabe_geht_von_geplant_bis_gemergt(demo):
     assert [f[0] for f in folge] == ["coding", "checks running", "ready to land", "merged"]
     assert folge[0][1:] == (None, False) and folge[2][1:] == ("gruen", False) and folge[3][1:] == (None, True)
     assert folge[1][1] not in (None, "gruen", "rot")
+
+
+def test_gruene_beispielaufgabe_gilt_als_frisch_und_hochgeladen(demo):
+    """Ohne Commit und Abrufzeit meldet die Leitwarte „Stand veraltet“, und das Shuttle landet nie."""
+    for _ in range(3):
+        demo("/demo/next")
+    board = demo("/api/board")[1]
+    pr = next(p for p in board["prs"] if p["nummer"] == 23)
+    baum = next(w for w in board["worktrees"] if w["name"] == "wt-weather")
+    assert len(pr["pr_commit"]) == 7 and pr["merge"] == "bereit" and pr["landung"].get("frei") is not False
+    assert datetime.now(timezone.utc) - datetime.fromisoformat(board["github_abruf"]) < timedelta(seconds=60)
+    assert baum["ungepusht"] == 0
 
 
 def test_demo_liest_diesen_pc_nicht_und_schreibt_nichts(demo):

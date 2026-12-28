@@ -43,9 +43,9 @@ def issue(number: int, project: str, title: str, about: str, benefit: str, steps
             "body": f"## Kurzfassung\n**Worum geht es?** {about}\n\n**Was hast du davon?** {benefit}\n\n**Plan**\n{plan}\n"}
 
 
-def pull(number: int, branch: str, title: str, checks: list[dict], merge: str) -> dict:
+def pull(number: int, branch: str, commit: str, title: str, checks: list[dict], merge: str) -> dict:
     return {"number": number, "title": title, "headRefName": branch, "isDraft": False, "updatedAt": ago(3), "url": f"{URL}/pull/{number}",
-            "statusCheckRollup": checks, "mergeStateStatus": merge, "reviewDecision": "", "headRefOid": "", "isCrossRepository": False,
+            "statusCheckRollup": checks, "mergeStateStatus": merge, "reviewDecision": "", "headRefOid": commit, "isCrossRepository": False,
             "baseRefName": "main", "author": {"login": "demo"}}
 
 
@@ -66,6 +66,7 @@ class Demo:
         for project in ("weather", "shop", "notes"):
             git(self.repo, "worktree", "add", "-q", "--detach", str(folder / f"wt-{project}"), "main")
         self._work("shop", self.SHOP, ["test: reproduce the wrong total", "fix: add shipping only once"])
+        self._push(self.SHOP)
         self._work("notes", self.NOTES, ["feat: index note titles"], unsaved=True)
 
     def _work(self, project: str, branch: str, commits: list[str], *, unsaved: bool = False) -> None:
@@ -78,6 +79,13 @@ class Demo:
         if unsaved:
             (folder / f"{project}_draft.py").write_text("# still being written\n", encoding="utf-8")
 
+    def _push(self, branch: str) -> None:
+        """Marks the branch as uploaded. There is no server, only the local note Git keeps about one."""
+        git(self.repo, "update-ref", f"refs/remotes/origin/{branch}", branch)
+
+    def commit(self, branch: str) -> str:
+        return subprocess.run(["git", "rev-parse", branch], cwd=self.repo, check=True, capture_output=True, text=True).stdout.strip()
+
     def next(self) -> str:
         with self.lock:
             if self.stage < len(STAGES) - 1:
@@ -88,6 +96,7 @@ class Demo:
                     folder = self.repo.parent / "wt-weather"
                     git(folder, "add", ".")
                     git(folder, "commit", "-qm", "feat: warn before rain")
+                    self._push(self.WEATHER)
                 elif self.stage == 4:
                     git(self.repo.parent / "wt-weather", "switch", "-q", "--detach", "main")
             return STAGES[self.stage]
@@ -112,9 +121,9 @@ class Demo:
             if weather_done:
                 rows.insert(0, {"number": 23, "title": "Weather v2.1: Rain alert", "headRefName": self.WEATHER, "mergedAt": ago(0), "url": f"{URL}/pull/23"})
         else:
-            rows = [pull(20, self.SHOP, "Shop v1.4: Correct checkout total", GREEN, "BEHIND" if weather_done else "CLEAN")]
+            rows = [pull(20, self.SHOP, self.commit(self.SHOP), "Shop v1.4: Correct checkout total", GREEN, "BEHIND" if weather_done else "CLEAN")]
             if self.stage in (2, 3):
-                rows.append(pull(23, self.WEATHER, "Weather v2.1: Rain alert", RUNNING if self.stage == 2 else GREEN,
+                rows.append(pull(23, self.WEATHER, self.commit(self.WEATHER), "Weather v2.1: Rain alert", RUNNING if self.stage == 2 else GREEN,
                                  "BLOCKED" if self.stage == 2 else "CLEAN"))
         return json.dumps(rows)
 
@@ -145,7 +154,10 @@ def build_server(folder: Path, port: int):
     os.environ.update(ORBITDESK_DATEN=str(data))
     demo = Demo(folder)
     os.environ["ORBITDESK_REPO"] = str(demo.repo)
-    from orbitdesk import leitwarte_aktivitaet, leitwarte_bindung, leitwarte_daten, mobile_server
+    from orbitdesk import issue_reihenfolge, leitwarte_aktivitaet, leitwarte_bindung, leitwarte_daten, mobile_server, projekt_folge
+
+    if issue_reihenfolge.PFAD.is_relative_to(data):      # never sort the projects of a real installation
+        projekt_folge.aendern({"folge": ["weather", "shop", "notes"]})
 
     real_run = leitwarte_daten._ausfuehren
 
@@ -168,7 +180,7 @@ def build_server(folder: Path, port: int):
             names = {w["name"] for w in result["worktrees"]}
             result["aktivitaet"] = leitwarte_aktivitaet.worktree_zuordnen(demo.activity(), names)
             result["belegungen"] = leitwarte_bindung.belegungen({**result, "stand_alter_s": 0})
-        return {**result, "stand_alter_s": 0.0, "signal_abruf": ago(0), "signal_fehler": False, "chatstand": []}
+        return {**result, "stand_alter_s": 0.0, "github_abruf": ago(0), "signal_abruf": ago(0), "signal_fehler": False, "chatstand": []}
 
     class DemoHandler(mobile_server._OrbitDeskHandler):
         def _refused(self) -> bool:

@@ -37,7 +37,7 @@ Quick links: [Projects](#projects) · [Private Tools](tools/README.md) · [Sonos
 
 | Project | What it is | Stack | Status |
 |---|---|---|---|
-| [OrbitDesk](projects/orbitdesk/) | Local control room for several coding agents: issues, worktrees, pull requests, checks, landing order and quota on one 3D screen ([demo](projects/orbitdesk/#orbitdesk)) | Python, SQLite, JavaScript, three.js, MCP, pytest | In daily use on my PC; automatic agent switching is optional and off by default |
+| [OrbitDesk](projects/orbitdesk/) | Local control room for several coding agents: issues, worktrees, pull requests, checks, landing order and quota on one 3D screen ([demo](projects/orbitdesk/#orbitdesk)) | Python, SQLite, JavaScript, three.js, MCP, pytest | In daily use on my PC; automatic agent switching and working through a task queue are optional and off by default |
 | [Cross-model review](projects/cross-model-review/) | Review loop: a plan or result is checked by a fresh run of another model family; the verdict is a machine-readable line, the protocol is shown to me | Python, Codex CLI, Hermes | In daily use |
 | [Personal AI agent](projects/personal-ai-agent/) | Personal assistant on Android: chat, long-term memory, tool calls, coding-agent routing | Python, FastAPI, web frontend, Termux | In daily use |
 | [Private Tools](tools/README.md) · [Foundry demos](tools/foundry-demos/README.md) | Personal-purpose dictation, selected-text readback, and screenshot OCR/readback; separate runnable Azure Speech/Vision evaluation services are available | Windows, Python, PowerShell | Personal apps plus local evaluation demos; no enterprise deployment |
@@ -133,7 +133,7 @@ Each pytest job also writes a job summary (every test with its result, skipped t
 
 | Project | Automated tests | Runs in CI | Known gap |
 |---|---|---|---|
-| OrbitDesk | 4,181 pytest tests (4,176 passed, 5 skipped on CI) | yes (Windows) | desktop windows, other vendors' agents and speech use stand-ins; the 3D page is checked by hand and in the recorded demo |
+| OrbitDesk | 4,481 pytest tests (4,475 passed, 6 skipped on CI) | yes (Windows) | desktop windows, other vendors' agents and speech use stand-ins; the 3D page is checked by hand and in the recorded demo |
 | typeFREE | 659 pytest tests (658 passed, 1 skipped on CI) | yes (Windows) | hotkeys and audio are mocked; real devices are tested by hand |
 | readFREE | 88 pytest tests | yes (Windows) | clipboard, hotkey API, player and speech client are fakes; a manual smoke test covers real windows and audio, the real key press and voice are tested by hand |
 | ShotReader | PowerShell self-test (`-Test`): speed rules, clipboard-format rule, image fingerprint, decision rules, 30-image memory, local OCR and speech | yes (Windows) | the OpenRouter speech call and the window are checked by hand |
