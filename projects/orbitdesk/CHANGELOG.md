@@ -683,7 +683,7 @@
 ## [0.10.40] - 2026-12-20
 
 - #282: Die Leitwarte trennt Codex-Helfer mit belegter Elternsitzung vom Hauptchat.
-  Der lokale Webdienst berücksichtigt explizit vorgemerkte [Folgeaufträge](docs/folgestart.md)
+  Der lokale Webdienst berücksichtigt explizit vorgemerkte [Folgeaufträge](https://github.com/HeartledAgentEngineer/agentic-ai-engineering-lab/blob/main/02_Softwareentwicklung_IT/OrbitDesk/docs/folgestart.md)
   nach unabhängiger Freigabe, erfolgreichen Pflichtprüfungen, Merge und sauberer
   Arbeitskopie. Reservierung, Eingang, Quittung und beobachteter Start sind getrennt.
   Kurzname und vollständiger Projektname teilen dieselbe Datenschutz- und Startsperre.
