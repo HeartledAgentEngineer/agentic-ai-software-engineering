@@ -20,7 +20,7 @@
   "license": "MIT",
   "dependencies": {
     "pdf-lib": "^1.17.1",
-    "puppeteer": "^26.1.0"
+    "puppeteer": "^26.3.0"
   },
   "engines": {
     "node": ">=22.12"
